@@ -1,0 +1,920 @@
+// ============================================================
+//  MEC SOLUÇÕES — Sistema de Gestão com Supabase
+//  Pronto para colar no Lovable (mecsolucoes.lovable.app)
+// ============================================================
+//
+//  PASSO 1 — No Supabase (supabase.com), crie um projeto e rode
+//  o SQL abaixo no SQL Editor:
+//
+//  -- TABELA DE USUÁRIOS
+//  create table mec_users (
+//    id text primary key,
+//    pass text not null,
+//    name text not null,
+//    created_at timestamptz default now()
+//  );
+//
+//  -- TABELA DE ESTOQUE (uma linha por usuário)
+//  create table mec_estoque (
+//    user_id text primary key references mec_users(id) on delete cascade,
+//    cats jsonb default '[]',
+//    prods jsonb default '[]',
+//    movs jsonb default '{}',
+//    updated_at timestamptz default now()
+//  );
+//
+//  -- TABELA FINANCEIRO (uma linha por usuário)
+//  create table mec_financeiro (
+//    user_id text primary key references mec_users(id) on delete cascade,
+//    data jsonb default '{}',
+//    updated_at timestamptz default now()
+//  );
+//
+//  -- Habilitar Row Level Security (RLS) — deixar aberto por simplicidade
+//  alter table mec_users enable row level security;
+//  alter table mec_estoque enable row level security;
+//  alter table mec_financeiro enable row level security;
+//
+//  create policy "allow_all_users" on mec_users for all using (true) with check (true);
+//  create policy "allow_all_estoque" on mec_estoque for all using (true) with check (true);
+//  create policy "allow_all_financeiro" on mec_financeiro for all using (true) with check (true);
+//
+//  PASSO 2 — No Lovable, vá em Settings > Supabase e conecte o projeto.
+//  O Lovable injeta automaticamente VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY.
+//
+//  PASSO 3 — Cole este arquivo como src/App.jsx (substitua tudo).
+// ============================================================
+
+import { useState, useEffect, useCallback } from "react";
+import { createClient } from "@supabase/supabase-js";
+
+/* ========== SUPABASE CLIENT ========== */
+const SUPA_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPA_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase = createClient(SUPA_URL, SUPA_KEY);
+
+/* ========== CONSTANTS ========== */
+const INIT_CATS = [
+  {id:"bebidas",name:"Bebidas",icon:"🍺"},{id:"hort",name:"Hortifruti",icon:"🥬"},
+  {id:"resfriado",name:"Resfriado",icon:"❄️"},{id:"limpeza",name:"Limpeza",icon:"🧹"},
+  {id:"embalagem",name:"Embalagem",icon:"📦"},{id:"seco",name:"Estoque Seco",icon:"🏪"},
+  {id:"extra1",name:"Extra 1",icon:"📋"},{id:"extra2",name:"Extra 2",icon:"📋"},
+];
+const INIT_PRODS = {
+  bebidas:["Agua","Agua gas","Bally 2L","Coca","Coca 2L","Coca zero","Corona","Gin","Guaracamp","Guaracamp 1,5","Agua gas magarça","Guarana","Guarana zero","Heineken","Latao","Pepsi","Pepsi 1,5L","Redbull","Smirnoff","Agua magarça","Tonica","Red bul","Tequila","Conhaque","Xarope","Xarope drink","Xarope lanche"],
+  hort:["Abacaxi","Alecrim","Alface","Banana","Cebola","Cebola roxa","Cebolinha","Couve","Hortela","Laranja","Limao","Manjericao","Maracuja","Pepino japones","Rucula","Tomate"],
+  resfriado:["Açai balde","Açai pedra","Paraibinha","Disco salmão","Alho descascado","Bacon fatiado","Bacon peça","Bacon farofa","Batata farm","Batata canoa","Blend 120","Blend 200","Blend smash","Croquete suino","Bolinho costela","Brownie","Mix de queijo","Calabresa peça","Calabresa ralada","Anel de cebola","Carne","Costela suina peça","Costela com barbecue","Clube do molho","Cheddar fatiado","Laparilha porçao","Contra file porçao","Contra file peça","Costela desfiada","Costela peça","Costeludo","Cream cheese","Crocante","File frango","Geleia bacon","Contra file","Geleia goiaba","Gelo","Gurjao","Molho Cheddar","Molho chimichurri","Molho mostarda","Molho pimenta junior","Molho pimenta zafran","Molho skina","Morango congelado","Mussarela fatiada","Mussarela peça","Queijo coalho","Picles","Poupa abacaxi","Poupa maracuja","Provolone peça","Provolone fatiado","Molho wasabi","Queijo minas","Reta fit","Queijo parmesao","Requeijao","Soco na costela","Sorvete","Xpremium"],
+  limpeza:["Alcool","Bombril","Cheirinho banheiro","Cloro","Desinfetante","Detergente","Esponja","Luva","Pa","Pedra sanitaria","Perfez","Produto chapa","Rodo","Sabao em po","Sabao pastoso","Sabonete Liquido","Saco lixo g","Saco lixo p","SBP","Soda caustica","Vassoura","Veja"],
+  embalagem:["Acoplado liso","Acoplado skina","Adesivo suco","Adesivo mr","Arame","Avental","Bandeja","Bobina estrela","Bobina impressora","Bobina folha","Bota","Calça","Camisa","Caneta marcador","Canudo g","Canudo p","Colher mesa","Colher açai","Colher molho","Tampa 300 p/ termico","Combo kids","Combo casal","Copo 340ml vidro","Copo 520ml vidro","Perfez folha","Copo 50ml","Copo 100ml","Tampa 100ml","Copo 300ml","Copo 400ml","Copo 500ml","Tampa 400/500ml","R026","R007","V053","Espatula curva","Espatula reta","Copo 480ml termico","Faca corte","Faca serra","Filme pvc","Fita durex","Fita seladora","Folha a4","Filme pvc g","G695","Garfo mesa","Garfo petisco","Garrafa 1L","Garrafa 200ml","Garrafa 300ml","Garrafa 500ml","Grampeador","Grampo","Guardanapo","H1","H2","H3","R024","R020","Krafit m","Krafit p","Lampada batata","Moleira 30ml","Moleira 60ml","Mr300","Mr500","Palito brutos","Palito dente","Pano","Papel bandeja","Papel data","Bandeirinhas","Papel interfolha","Papel toalha","Papel toster","Pedra de amolar","Pegador de açai","Papel higienico","Peneira","Piloto g","Piloto p","Prato","Taça gin","Saco 15x30","Saco 17x35","Saco 25x35","Saco 25x35-20","Saco 50x70","Saco talher","Zip 7","Zip 8","Sino","Bandeja ovo","Taça drink","Taça sorvete","Papel aluminio","Touca","Vela"],
+  seco:["Açucar","Açúcar sache","Adoçante","Alho frito","Amendoim","Arroz","Azeite","Barbecue","Barra de chocolate","Café","Calda Chocolate","Calda Morango","Canela em pau","Chimichurri kg","Creme de leite","Creme de pistache","Doce de Leite","Farinha panko","Farinha Trigo","Granola","Ketchup g","Ketchup sache","Leite cx","Leite condensado","Leite po","Macarrão","Maionese","Maisena","Manteiga garrafa","Margarina","Mel","Melado de cana","Molho tare","Molho tomate","Mostarda g","Mostarda sache","Nutella","Oleo","Ovo","Ovomaltine","Paçoca","Pao arabe","Pao australiano","Pao bimbo","Pao brioche","Pao ciabata","Pao gergilin","Pikles","Sal sache","Sal temperado","Shoyo 5L","Vinagre","Lamina","Taboa corte p","Paprica defumada","Cebola po","Cominho po","Açucar mascavo","Tomilho po","Alho po","Papel laminado","Pimenta do reino","Oleo bacon","Fatiador","Dil","Pepino japones","Saco lixo 100","Molho crispy","Cuba pump cheddar","Molho pesto","Matuta","Black label","Tabua de corte","Espatula silicone","Espatula fina metal","Embalagem vacuo 15x35","Embalagem vacuo 20x35","Bisnaga agua","Vinho litro","Carregador","Dosador","Balde","Coquiteleira","Tigela 300ml","Tigela 500ml","Pegador","Forma ovo","Sal","Chopp vinho 30L","Chopp brahma","Chopp vinho 50L","Pimenta rosa","Bobina molho","Bisnaga molho","Siriguela","Canecas","Pincel culinario"],
+  extra1:[],extra2:[],
+};
+const EST_PAGES=[{id:"estoque",label:"Estoque",icon:"📊",color:"#3b82f6"},{id:"entrada",label:"Entrada",icon:"📥",color:"#22c55e"},{id:"saida_producao",label:"S.Produção",icon:"🏭",color:"#ef4444"},{id:"saida_reta",label:"S.Reta",icon:"🚚",color:"#f97316"},{id:"saida_magaca",label:"S.Magaça",icon:"🏪",color:"#a855f7"},{id:"saida_pedra",label:"S.Pedra",icon:"🪨",color:"#06b6d4"}];
+const FIN_LOJAS=[{id:"fl_est",label:"Estoque e Produção",icon:"🏭",color:"#3b82f6"},{id:"fl_ret",label:"Loja Reta",icon:"🚚",color:"#22c55e"},{id:"fl_mag",label:"Loja Magaça",icon:"🏪",color:"#a855f7"},{id:"fl_ped",label:"Loja Pedra",icon:"🪨",color:"#06b6d4"}];
+const ENTR_TIPOS=[{id:"ifood",label:"iFood",icon:"📱",color:"#ef4444"},{id:"debito",label:"Débito",icon:"💳",color:"#3b82f6"},{id:"credito",label:"Crédito",icon:"💳",color:"#8b5cf6"},{id:"dinheiro",label:"Dinheiro",icon:"💵",color:"#22c55e"},{id:"jj",label:"JJ",icon:"🤝",color:"#f97316"},{id:"outras_ent",label:"Outras",icon:"📋",color:"#64748b"}];
+const SAID_TIPOS=[{id:"taxa_maq",label:"Taxa Maquininha",icon:"💳",color:"#ef4444"},{id:"desp_loja",label:"Despesa Loja",icon:"🏠",color:"#f97316"},{id:"desp_compra",label:"Despesa Compra",icon:"🛒",color:"#eab308"},{id:"boleto",label:"Boleto",icon:"📄",color:"#a855f7"},{id:"outras_sai",label:"Outras",icon:"📋",color:"#64748b"}];
+
+let _u=Date.now();const uid=()=>String(++_u);
+const fmt=v=>(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const fN=v=>typeof v==="number"?v.toLocaleString("pt-BR",{minimumFractionDigits:2}):v;
+const hoje=()=>new Date().toISOString().split("T")[0];
+const dataBR=iso=>{if(!iso)return"-";const p=iso.split("-");return p[2]+"/"+p[1]+"/"+p[0];};
+const diasAte=iso=>{if(!iso)return 999;const h=new Date();h.setHours(0,0,0,0);return Math.ceil((new Date(iso+"T00:00:00")-h)/864e5);};
+const ML=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
+const MF=["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
+const mesKey=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");};
+const emptyFinLoja=()=>({entradas:[],saidas:[]});
+const emptyFin=()=>({fl_est:emptyFinLoja(),fl_ret:emptyFinLoja(),fl_mag:emptyFinLoja(),fl_ped:emptyFinLoja()});
+
+/* ========== LOGO SVG ========== */
+const LogoSVG=({size=40})=>(
+  <div style={{display:"inline-flex",alignItems:"center",justifyContent:"center"}}>
+    <svg width={size*3.2} height={size} viewBox="0 0 160 50" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="lg1" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#00d4ff"/><stop offset="50%" stopColor="#0099cc"/><stop offset="100%" stopColor="#006699"/>
+        </linearGradient>
+        <linearGradient id="lg2" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#ff00cc"/><stop offset="100%" stopColor="#cc0099"/>
+        </linearGradient>
+        <filter id="glow">
+          <feGaussianBlur stdDeviation="2" result="coloredBlur"/>
+          <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <text x="6" y="34" fontFamily="Impact,Arial Black,sans-serif" fontSize="36" fontWeight="900" fill="url(#lg1)" filter="url(#glow)" letterSpacing="-1" stroke="#001a33" strokeWidth="1">MEC</text>
+      <text x="10" y="47" fontFamily="Impact,Arial Black,sans-serif" fontSize="14" fontWeight="900" fill="url(#lg2)" filter="url(#glow)" letterSpacing="4">SOLUÇÕES</text>
+      <circle cx="97" cy="18" r="7" fill="none" stroke="url(#lg1)" strokeWidth="2.5" filter="url(#glow)"/>
+      <path d="M97 13 L100 18 L97 23 L94 18 Z" fill="url(#lg2)" filter="url(#glow)"/>
+      <path d="M100 12 Q107 8 110 14" stroke="url(#lg1)" strokeWidth="2" fill="none" filter="url(#glow)"/>
+    </svg>
+  </div>
+);
+
+/* ========== AUTH SCREEN (Supabase) ========== */
+function AuthScreen({onLogin}){
+  const[mode,setMode]=useState("login");
+  const[user,setUser]=useState("");
+  const[pass,setPass]=useState("");
+  const[err,setErr]=useState("");
+  const[loading,setLoading]=useState(false);
+
+  const handle=async()=>{
+    if(!user.trim()||!pass.trim())return setErr("Preencha todos os campos");
+    setLoading(true);setErr("");
+    try{
+      const k=user.trim().toLowerCase();
+      if(mode==="register"){
+        // Checar se já existe
+        const{data:exists}=await supabase.from("mec_users").select("id").eq("id",k).single();
+        if(exists)return setErr("Usuário já existe");
+        const{error}=await supabase.from("mec_users").insert({id:k,pass,name:user.trim()});
+        if(error)throw error;
+        // Criar linhas de estoque e financeiro
+        await supabase.from("mec_estoque").insert({user_id:k,cats:INIT_CATS,prods:Object.entries(INIT_PRODS).flatMap(([c,ns])=>ns.map(n=>({id:uid(),nome:n,cat:c,qtd:0,valor:0}))),movs:{entrada:[],saida_producao:[],saida_reta:[],saida_magaca:[],saida_pedra:[]}});
+        await supabase.from("mec_financeiro").insert({user_id:k,data:emptyFin()});
+        onLogin(k,user.trim());
+      }else{
+        const{data,error}=await supabase.from("mec_users").select("id,name,pass").eq("id",k).single();
+        if(error||!data)return setErr("Usuário não encontrado");
+        if(data.pass!==pass)return setErr("Senha incorreta");
+        onLogin(k,data.name||k);
+      }
+    }catch(e){setErr("Erro: "+(e.message||"tente novamente"));}finally{setLoading(false);}
+  };
+
+  return(
+    <div style={{minHeight:"100vh",background:"#050a12",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'DM Sans',sans-serif",padding:20,position:"relative",overflow:"hidden"}}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0}
+        button{cursor:pointer;font-family:inherit}
+        @keyframes glow{0%,100%{opacity:.3}50%{opacity:.7}}
+        @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+        @keyframes fadeIn{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+        input:focus{border-color:#00d4ff!important;outline:none;box-shadow:0 0 0 2px #00d4ff22!important}
+        .b:hover{filter:brightness(1.1)}.b:active{transform:scale(.97)}
+      `}</style>
+      <div style={{position:"absolute",top:"-20%",left:"-10%",width:400,height:400,borderRadius:"50%",background:"radial-gradient(circle,#00d4ff15,transparent 70%)",animation:"glow 4s ease-in-out infinite"}}/>
+      <div style={{position:"absolute",bottom:"-20%",right:"-10%",width:500,height:500,borderRadius:"50%",background:"radial-gradient(circle,#ff00cc15,transparent 70%)",animation:"glow 5s ease-in-out infinite reverse"}}/>
+      <div style={{width:"100%",maxWidth:380,animation:"fadeIn .5s ease",position:"relative",zIndex:1}}>
+        <div style={{textAlign:"center",marginBottom:32,animation:"float 4s ease-in-out infinite"}}>
+          <LogoSVG size={42}/>
+          <p style={{color:"#4a6080",fontSize:12,marginTop:8,letterSpacing:2,textTransform:"uppercase"}}>Sistema de Gestão</p>
+        </div>
+        <div style={{background:"linear-gradient(145deg,#0d1929,#0a1420)",borderRadius:20,border:"1px solid #1a3050",padding:28,boxShadow:"0 24px 80px rgba(0,0,0,.6)"}}>
+          <div style={{display:"flex",marginBottom:24,borderRadius:10,overflow:"hidden",border:"1px solid #1a3050",background:"#060f1a"}}>
+            {["login","register"].map(m=>(
+              <button key={m} className="b" onClick={()=>{setMode(m);setErr("");}} style={{flex:1,padding:"11px",border:"none",background:mode===m?"linear-gradient(135deg,#0099cc,#006699)":"transparent",color:mode===m?"#fff":"#4a6080",fontSize:13,fontWeight:700}}>
+                {m==="login"?"Entrar":"Cadastrar"}
+              </button>
+            ))}
+          </div>
+          <div style={{marginBottom:14}}>
+            <label style={{fontSize:10,fontWeight:700,color:"#4a6080",textTransform:"uppercase",letterSpacing:1,display:"block",marginBottom:5}}>Usuário</label>
+            <input value={user} onChange={e=>setUser(e.target.value)} placeholder="Seu usuário" style={{width:"100%",padding:"12px 14px",borderRadius:10,border:"1px solid #1a3050",background:"#060f1a",color:"#e2e8f0",fontSize:14,outline:"none"}}/>
+          </div>
+          <div style={{marginBottom:18}}>
+            <label style={{fontSize:10,fontWeight:700,color:"#4a6080",textTransform:"uppercase",letterSpacing:1,display:"block",marginBottom:5}}>Senha</label>
+            <input type="password" value={pass} onChange={e=>setPass(e.target.value)} placeholder="Sua senha" style={{width:"100%",padding:"12px 14px",borderRadius:10,border:"1px solid #1a3050",background:"#060f1a",color:"#e2e8f0",fontSize:14,outline:"none"}} onKeyDown={e=>e.key==="Enter"&&handle()}/>
+          </div>
+          {err&&<div style={{padding:"9px 13px",borderRadius:9,background:"#dc262618",color:"#ef4444",fontSize:12,marginBottom:14,fontWeight:600,border:"1px solid #dc262630"}}>{err}</div>}
+          <button className="b" onClick={handle} disabled={loading} style={{width:"100%",padding:"13px",borderRadius:11,border:"none",background:"linear-gradient(135deg,#00d4ff,#0099cc,#006699)",color:"#fff",fontWeight:800,fontSize:15,opacity:loading?.7:1}}>
+            {loading?"⏳ Aguarde...":(mode==="login"?"Entrar →":"Criar Conta →")}
+          </button>
+        </div>
+        <p style={{textAlign:"center",color:"#1a3050",fontSize:11,marginTop:16,letterSpacing:1}}>☁️ DADOS SINCRONIZADOS EM TEMPO REAL</p>
+      </div>
+    </div>
+  );
+}
+
+/* ========== APP WRAPPER ========== */
+export default function App(){
+  const[currentUser,setCurrentUser]=useState(null);
+  const[displayName,setDisplayName]=useState("");
+  const[ready,setReady]=useState(false);
+
+  useEffect(()=>{
+    // Checar sessão salva no localStorage
+    try{
+      const s=localStorage.getItem("mec-session-v4");
+      if(s){const p=JSON.parse(s);setCurrentUser(p.id);setDisplayName(p.name||p.id);}
+    }catch{}
+    setReady(true);
+  },[]);
+
+  const handleLogin=(id,name)=>{
+    setCurrentUser(id);setDisplayName(name||id);
+    try{localStorage.setItem("mec-session-v4",JSON.stringify({id,name:name||id}));}catch{}
+  };
+  const handleLogout=()=>{
+    setCurrentUser(null);setDisplayName("");
+    try{localStorage.removeItem("mec-session-v4");}catch{}
+  };
+
+  if(!ready)return null;
+  if(!currentUser)return <AuthScreen onLogin={handleLogin}/>;
+  return <MainApp userId={currentUser} displayName={displayName} onLogout={handleLogout}/>;
+}
+
+/* ========== MAIN APP ========== */
+function MainApp({userId,displayName,onLogout}){
+  const[mod,setMod]=useState("estoque");
+  const[ePage,setEPage]=useState("estoque");
+  const[cats,setCats]=useState([]);
+  const[prods,setProds]=useState([]);
+  const[movs,setMovs]=useState({entrada:[],saida_producao:[],saida_reta:[],saida_magaca:[],saida_pedra:[]});
+  const[catFilter,setCatFilter]=useState("all");
+  const[search,setSearch]=useState("");
+  const[editMode,setEditMode]=useState(false);
+  const[newProdName,setNewProdName]=useState("");
+  const[addProdCat,setAddProdCat]=useState("");
+  const[newCatName,setNewCatName]=useState("");
+  const[newCatIcon,setNewCatIcon]=useState("📋");
+  const[editCatId,setEditCatId]=useState(null);
+  const[editCatName,setEditCatName]=useState("");
+  const[bulkRows,setBulkRows]=useState([]);
+  const[bulkMode,setBulkMode]=useState(null);
+  const[bulkPaste,setBulkPaste]=useState("");
+  const[bulkCatFilter,setBulkCatFilter]=useState("all");
+  const[bulkSearch,setBulkSearch]=useState("");
+  const[bulkSelected,setBulkSelected]=useState(new Set());
+  const[editProdId,setEditProdId]=useState(null);
+  const[editProdName,setEditProdName]=useState("");
+  const[editProdCat,setEditProdCat]=useState("");
+  const[editProdQtd,setEditProdQtd]=useState(0);
+  const[editProdVal,setEditProdVal]=useState(0);
+  const[fLoja,setFLoja]=useState("fl_est");
+  const[fView,setFView]=useState("resumo");
+  const[fin,setFin]=useState(emptyFin());
+  const[fShowForm,setFShowForm]=useState(false);
+  const[fEditItem,setFEditItem]=useState(null);
+  const[fTipo,setFTipo]=useState("");
+  const[fDesc,setFDesc]=useState("");
+  const[fValor,setFValor]=useState(0);
+  const[fData,setFData]=useState(hoje());
+  const[fVenc,setFVenc]=useState("");
+  const[fPago,setFPago]=useState(false);
+  const[fFixa,setFFixa]=useState(false);
+  const[fMes,setFMes]=useState(mesKey());
+  const[fFiltro,setFFiltro]=useState("all");
+  const[calYear,setCalYear]=useState(new Date().getFullYear());
+  const[calMonth,setCalMonth]=useState(null);
+  const[calLoja,setCalLoja]=useState("all");
+  const[calDayDetail,setCalDayDetail]=useState(null);
+  const[dreLoja,setDreLoja]=useState("all");
+  const[dreMes,setDreMes]=useState(mesKey());
+  const[toast,setToast]=useState(null);
+  const[modal,setModal]=useState(null);
+  const[loaded,setLoaded]=useState(false);
+  const[syncing,setSyncing]=useState(false);
+
+  /* ===== LOAD FROM SUPABASE ===== */
+  useEffect(()=>{
+    if(!userId)return;
+    (async()=>{
+      try{
+        const[{data:ed},{data:fd}]=await Promise.all([
+          supabase.from("mec_estoque").select("cats,prods,movs").eq("user_id",userId).single(),
+          supabase.from("mec_financeiro").select("data").eq("user_id",userId).single(),
+        ]);
+        if(ed){
+          if(ed.cats)setCats(ed.cats);
+          if(ed.prods)setProds(ed.prods);
+          if(ed.movs)setMovs(ed.movs);
+        }
+        if(fd&&fd.data)setFin(fd.data);
+      }catch(e){console.error("Load error",e);}
+      setLoaded(true);
+    })();
+  },[userId]);
+
+  /* ===== REALTIME SUBSCRIPTION ===== */
+  useEffect(()=>{
+    if(!userId||!loaded)return;
+    const ch=supabase.channel("mec-realtime-"+userId)
+      .on("postgres_changes",{event:"UPDATE",schema:"public",table:"mec_estoque",filter:`user_id=eq.${userId}`},payload=>{
+        const d=payload.new;
+        if(d.cats)setCats(d.cats);
+        if(d.prods)setProds(d.prods);
+        if(d.movs)setMovs(d.movs);
+      })
+      .on("postgres_changes",{event:"UPDATE",schema:"public",table:"mec_financeiro",filter:`user_id=eq.${userId}`},payload=>{
+        if(payload.new.data)setFin(payload.new.data);
+      })
+      .subscribe();
+    return()=>{supabase.removeChannel(ch);};
+  },[userId,loaded]);
+
+  /* ===== SAVE HELPERS ===== */
+  const saveE=useCallback(async(c,p,m)=>{
+    setSyncing(true);
+    try{await supabase.from("mec_estoque").update({cats:c,prods:p,movs:m,updated_at:new Date().toISOString()}).eq("user_id",userId);}
+    catch(e){console.error(e);}
+    finally{setSyncing(false);}
+  },[userId]);
+
+  const saveF=useCallback(async(d)=>{
+    setSyncing(true);
+    try{await supabase.from("mec_financeiro").update({data:d,updated_at:new Date().toISOString()}).eq("user_id",userId);}
+    catch(e){console.error(e);}
+    finally{setSyncing(false);}
+  },[userId]);
+
+  const notify=(msg,ok=true)=>{setToast({msg,ok});setTimeout(()=>setToast(null),2800);};
+
+  /* ===== ESTOQUE COMPUTED ===== */
+  const filtP=prods.filter(p=>(catFilter==="all"||p.cat===catFilter)&&(!search||p.nome.toLowerCase().includes(search.toLowerCase()))).sort((a,b)=>a.nome.localeCompare(b.nome));
+  const tVal=prods.reduce((s,p)=>s+(p.qtd||0)*(p.valor||0),0);
+  const tQtd=prods.reduce((s,p)=>s+(p.qtd||0),0);
+  const fVal=filtP.reduce((s,p)=>s+(p.qtd||0)*(p.valor||0),0);
+
+  /* ===== ESTOQUE ACTIONS ===== */
+  const eAddProd=()=>{if(!newProdName.trim()||!addProdCat)return notify("Informe nome e categoria",false);const np=[...prods,{id:uid(),nome:newProdName.trim(),cat:addProdCat,qtd:0,valor:0}];setProds(np);saveE(cats,np,movs);setNewProdName("");setAddProdCat("");notify("Produto adicionado!");};
+  const eDelProd=id=>{const np=prods.filter(p=>p.id!==id);setProds(np);saveE(cats,np,movs);setModal(null);notify("Produto removido");};
+  const eAddCat=()=>{if(!newCatName.trim())return;const nc=[...cats,{id:"c_"+uid(),name:newCatName.trim(),icon:newCatIcon}];setCats(nc);saveE(nc,prods,movs);setNewCatName("");notify("Categoria criada!");};
+  const eDelCat=cid=>{const nc=cats.filter(c=>c.id!==cid);const np=prods.filter(p=>p.cat!==cid);setCats(nc);setProds(np);saveE(nc,np,movs);if(catFilter===cid)setCatFilter("all");setModal(null);notify("Categoria removida");};
+  const eRenameCat=()=>{if(!editCatName.trim()||!editCatId)return;const nc=cats.map(c=>c.id===editCatId?{...c,name:editCatName.trim()}:c);setCats(nc);saveE(nc,prods,movs);setEditCatId(null);notify("Renomeada!");};
+  const eStartEditProd=p=>{setEditProdId(p.id);setEditProdName(p.nome);setEditProdCat(p.cat);setEditProdQtd(p.qtd);setEditProdVal(p.valor);};
+  const eSaveProd=()=>{if(!editProdName.trim())return;const np=prods.map(p=>p.id===editProdId?{...p,nome:editProdName.trim(),cat:editProdCat,qtd:Number(editProdQtd),valor:Number(editProdVal)}:p);setProds(np);saveE(cats,np,movs);setEditProdId(null);notify("Produto atualizado!");};
+
+  /* ===== BULK ===== */
+  const cancelBulk=()=>{setBulkRows([]);setBulkMode(null);setBulkSelected(new Set());setBulkPaste("");setBulkSearch("");};
+  const startBulkSelect=()=>{setBulkMode("select");setBulkSelected(new Set());setBulkCatFilter("all");setBulkSearch("");};
+  const toggleSel=id=>{const s=new Set(bulkSelected);s.has(id)?s.delete(id):s.add(id);setBulkSelected(s);};
+  const selAll=()=>{const vis=prods.filter(p=>(bulkCatFilter==="all"||p.cat===bulkCatFilter)&&(!bulkSearch||p.nome.toLowerCase().includes(bulkSearch.toLowerCase())));const s=new Set(bulkSelected);const a=vis.every(p=>s.has(p.id));vis.forEach(p=>a?s.delete(p.id):s.add(p.id));setBulkSelected(s);};
+  const selToEdit=()=>{if(bulkSelected.size===0)return notify("Selecione itens",false);const rows=[];bulkSelected.forEach(id=>{const p=prods.find(x=>x.id===id);if(p)rows.push({_id:uid(),nome:p.nome,qtd:0,valor:p.valor,matched:true});});rows.sort((a,b)=>a.nome.localeCompare(b.nome));setBulkRows(rows);setBulkMode("edit");setBulkSelected(new Set());};
+  const parsePaste=()=>{if(!bulkPaste.trim())return;const rows=bulkPaste.split("\n").map(l=>l.trim()).filter(Boolean).map(line=>{const pts=line.split(/[\t;,]+/).map(s=>s.trim());const nome=pts[0]||"";const qtd=pts[1]?parseFloat(pts[1].replace(",","."))||0:0;const valor=pts[2]?parseFloat(pts[2].replace(",","."))||0:0;const match=prods.find(p=>p.nome.toLowerCase()===nome.toLowerCase());return{_id:uid(),nome:match?match.nome:nome,qtd,valor:valor||(match?match.valor:0),matched:!!match};});setBulkRows(rows);setBulkMode("edit");setBulkPaste("");};
+  const bulkUpdate=(i,f,v)=>{const nr=[...bulkRows];nr[i]={...nr[i],[f]:v};if(f==="nome"){const m=prods.find(p=>p.nome.toLowerCase()===v.toLowerCase());nr[i].matched=!!m;if(m&&!nr[i].valor)nr[i].valor=m.valor;}setBulkRows(nr);};
+  const bulkRm=i=>setBulkRows(bulkRows.filter((_,j)=>j!==i));
+  const bulkAddR=()=>setBulkRows([...bulkRows,{_id:uid(),nome:"",qtd:0,valor:0,matched:false}]);
+  const bulkConfirm=()=>{
+    const valid=bulkRows.filter(r=>r.nome.trim()&&r.qtd>0);if(!valid.length)return notify("Sem itens válidos",false);
+    const isE=ePage==="entrada";let np=[...prods];const nm2=[];const errs=[];
+    valid.forEach(r=>{const prod=np.find(p=>p.nome.toLowerCase()===r.nome.toLowerCase());
+      if(isE){const v=r.valor>0?r.valor:(prod?prod.valor:0);if(v<=0){errs.push(r.nome);return;}if(prod){const nq=prod.qtd+r.qtd;const av=prod.qtd>0?((prod.qtd*prod.valor)+(r.qtd*v))/nq:v;np=np.map(p=>p.id===prod.id?{...p,qtd:nq,valor:av}:p);}else np.push({id:uid(),nome:r.nome.trim(),cat:cats[0]?.id||"seco",qtd:r.qtd,valor:v});nm2.push({id:uid(),prodNome:r.nome.trim(),qtd:r.qtd,valor:v,total:r.qtd*v,data:new Date().toLocaleString("pt-BR")});
+      }else{if(!prod){errs.push(r.nome+": não encontrado");return;}if(prod.qtd<r.qtd){errs.push(r.nome+": insuf.");return;}const v=r.valor>0?r.valor:prod.valor;np=np.map(p=>p.id===prod.id?{...p,qtd:p.qtd-r.qtd}:p);nm2.push({id:uid(),prodNome:r.nome.trim(),qtd:r.qtd,valor:v,total:r.qtd*v,data:new Date().toLocaleString("pt-BR")});}
+    });
+    if(nm2.length>0){const nm={...movs,[ePage]:[...nm2,...movs[ePage]]};setProds(np);setMovs(nm);saveE(cats,np,nm);notify(nm2.length+" itens registrados!");}
+    if(errs.length>0)setTimeout(()=>notify(errs.join("; "),false),400);cancelBulk();
+  };
+  const eDelMov=(tipo,idx)=>{const m=movs[tipo][idx];const np=prods.map(p=>{if(p.nome.toLowerCase()!==m.prodNome.toLowerCase())return p;return tipo==="entrada"?{...p,qtd:Math.max(0,p.qtd-m.qtd)}:{...p,qtd:p.qtd+m.qtd};});const nm={...movs};nm[tipo]=[...nm[tipo]];nm[tipo].splice(idx,1);setProds(np);setMovs(nm);saveE(cats,np,nm);setModal(null);notify("Movimentação removida");};
+
+  const curEP=EST_PAGES.find(p=>p.id===ePage)||EST_PAGES[0];
+  const isEst=ePage==="estoque";const isEnt=ePage==="entrada";const isMov=ePage!=="estoque";
+  const bFP=prods.filter(p=>(bulkCatFilter==="all"||p.cat===bulkCatFilter)&&(!bulkSearch||p.nome.toLowerCase().includes(bulkSearch.toLowerCase()))).sort((a,b)=>a.nome.localeCompare(b.nome));
+  const bTot=bulkRows.reduce((s,r)=>s+(r.qtd||0)*(r.valor||0),0);
+
+  /* ===== PRINT ===== */
+  const printSaida=(movList,label)=>{const w=window.open("","","width=450,height=650");if(!w)return;const html=`<!DOCTYPE html><html><head><title>MEC Soluções - ${label}</title><style>body{font-family:Arial,sans-serif;padding:20px;font-size:12px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:7px}th{background:#f0f4f8}tfoot td{font-weight:bold}</style></head><body><h2>${label}</h2><p>Emitido: ${new Date().toLocaleString("pt-BR")} | ${displayName}</p><table><thead><tr><th>#</th><th>Produto</th><th>Qtd</th><th>Valor</th><th>Total</th></tr></thead><tbody>${movList.map((m,i)=>`<tr><td>${i+1}</td><td>${m.prodNome}</td><td>${fN(m.qtd)}</td><td>${fmt(m.valor)}</td><td>${fmt(m.total)}</td></tr>`).join("")}</tbody><tfoot><tr><td colspan="4">TOTAL (${movList.length})</td><td>${fmt(movList.reduce((s,m)=>s+m.total,0))}</td></tr></tfoot></table><script>setTimeout(()=>window.print(),300);</script></body></html>`;w.document.write(html);w.document.close();};
+
+  /* ===== FINANCEIRO ===== */
+  const fReset=()=>{setFTipo("");setFDesc("");setFValor(0);setFData(hoje());setFVenc("");setFPago(false);setFFixa(false);setFShowForm(false);setFEditItem(null);};
+  const curFL=FIN_LOJAS.find(l=>l.id===fLoja)||FIN_LOJAS[0];
+  const ld=fin[fLoja]||emptyFinLoja();
+  const fByM=arr=>fMes?arr.filter(i=>i.data&&i.data.startsWith(fMes)):arr;
+  const fByT=arr=>fFiltro==="all"?arr:arr.filter(i=>i.tipo===fFiltro);
+  const entF=fByT(fByM(ld.entradas));const saiF=fByT(fByM(ld.saidas));
+  const tE=entF.reduce((s,i)=>s+(i.valor||0),0);const tS=saiF.reduce((s,i)=>s+(i.valor||0),0);const saldo=tE-tS;
+
+  const alertas=[];
+  FIN_LOJAS.forEach(l=>{const d=fin[l.id];if(!d)return;(d.saidas||[]).filter(s=>s.tipo==="boleto"&&!s.pago&&s.vencimento).forEach(b=>{const dd=diasAte(b.vencimento);if(dd<=3)alertas.push({...b,lojaL:l.label,dias:dd});});});
+  alertas.sort((a,b)=>a.dias-b.dias);
+
+  const getTI=(tid,isE)=>(isE?ENTR_TIPOS:SAID_TIPOS).find(t=>t.id===tid)||{label:tid,icon:"📋",color:"#64748b"};
+  const stBol=iso=>{const d=diasAte(iso);if(d<0)return{l:"VENCIDO",c:"#ef4444",bg:"#ef444422"};if(d===0)return{l:"HOJE",c:"#f59e0b",bg:"#f59e0b22"};if(d<=3)return{l:d+"d",c:"#f59e0b",bg:"#f59e0b22"};return{l:d+"d",c:"#22c55e",bg:"#22c55e18"};};
+  const fAdd=()=>{if(!fTipo)return notify("Selecione o tipo",false);if(fValor<=0)return notify("Informe o valor",false);const isS=SAID_TIPOS.some(t=>t.id===fTipo);const item={id:uid(),tipo:fTipo,desc:fDesc.trim(),valor:fValor,data:fData,fixa:fFixa};if(fTipo==="boleto"){item.vencimento=fVenc||fData;item.pago=fPago;}const nd={...fin};const dest=isS?"saidas":"entradas";nd[fLoja]={...nd[fLoja],[dest]:[item,...(nd[fLoja][dest]||[])]};setFin(nd);saveF(nd);fReset();notify("Registrado!");};
+  const fSaveEdit=()=>{if(fValor<=0)return notify("Informe o valor",false);const nd={...fin};const dest=fEditItem._dest;nd[fLoja]={...nd[fLoja],[dest]:nd[fLoja][dest].map(i=>i.id===fEditItem.id?{...i,tipo:fTipo||i.tipo,desc:fDesc.trim(),valor:fValor,data:fData,fixa:fFixa,...(fTipo==="boleto"?{vencimento:fVenc||fData,pago:fPago}:{})}:i)};setFin(nd);saveF(nd);fReset();notify("Atualizado!");};
+  const fDel=(dest,id)=>{const nd={...fin};nd[fLoja]={...nd[fLoja],[dest]:nd[fLoja][dest].filter(i=>i.id!==id)};setFin(nd);saveF(nd);setModal(null);notify("Removido");};
+  const fTogglePago=id=>{const nd={...fin};nd[fLoja]={...nd[fLoja],saidas:nd[fLoja].saidas.map(b=>b.id===id?{...b,pago:!b.pago}:b)};setFin(nd);saveF(nd);};
+  const fStartEdit=(item,dest)=>{setFEditItem({...item,_dest:dest});setFTipo(item.tipo||"");setFDesc(item.desc||"");setFValor(item.valor);setFData(item.data||hoje());setFVenc(item.vencimento||"");setFPago(item.pago||false);setFFixa(item.fixa||false);setFShowForm(true);};
+
+  /* ===== CALENDAR ===== */
+  const getAllFinData=lojaId=>{if(lojaId==="all"){const r={entradas:[],saidas:[]};FIN_LOJAS.forEach(l=>{const d=fin[l.id];if(!d)return;r.entradas.push(...(d.entradas||[]));r.saidas.push(...(d.saidas||[]));});return r;}return fin[lojaId]||emptyFinLoja();};
+  const calData=getAllFinData(calLoja);
+  const getMonthTotals=(year,month)=>{const mk=year+"-"+String(month).padStart(2,"0");const ent=calData.entradas.filter(i=>i.data&&i.data.startsWith(mk)).reduce((s,i)=>s+(i.valor||0),0);const sai=calData.saidas.filter(i=>i.data&&i.data.startsWith(mk)).reduce((s,i)=>s+(i.valor||0),0);return{ent,sai,saldo:ent-sai};};
+  const getDaysInMonth=(year,month)=>new Date(year,month,0).getDate();
+  const getDayTotals=(year,month,day)=>{const dk=year+"-"+String(month).padStart(2,"0")+"-"+String(day).padStart(2,"0");const ent=calData.entradas.filter(i=>i.data===dk).reduce((s,i)=>s+(i.valor||0),0);const sai=calData.saidas.filter(i=>i.data===dk).reduce((s,i)=>s+(i.valor||0),0);const items=[...calData.entradas.filter(i=>i.data===dk).map(i=>({...i,_type:"ent"})),...calData.saidas.filter(i=>i.data===dk).map(i=>({...i,_type:"sai"}))];return{ent,sai,saldo:ent-sai,items};};
+
+  /* ===== DRE ===== */
+  const getDRE=(lojaId,mesK)=>{const d=lojaId==="all"?getAllFinData("all"):(fin[lojaId]||emptyFinLoja());const byM=arr=>mesK?arr.filter(i=>i.data&&i.data.startsWith(mesK)):arr;const ent=byM(d.entradas);const sai=byM(d.saidas);const recBruta=ent.reduce((s,i)=>s+(i.valor||0),0);const taxas=sai.filter(i=>i.tipo==="taxa_maq").reduce((s,i)=>s+(i.valor||0),0);const recLiq=recBruta-taxas;const compras=sai.filter(i=>i.tipo==="desp_compra").reduce((s,i)=>s+(i.valor||0),0);const lucroBruto=recLiq-compras;const despFixas=sai.filter(i=>i.fixa&&i.tipo!=="taxa_maq"&&i.tipo!=="desp_compra").reduce((s,i)=>s+(i.valor||0),0);const despVar=sai.filter(i=>!i.fixa&&i.tipo!=="taxa_maq"&&i.tipo!=="desp_compra").reduce((s,i)=>s+(i.valor||0),0);const despTotal=despFixas+despVar;const lucroOp=lucroBruto-despTotal;const margem=recBruta>0?(lucroOp/recBruta*100):0;const margemBruta=recBruta>0?(lucroBruto/recBruta*100):0;return{recBruta,taxas,recLiq,compras,lucroBruto,despFixas,despVar,despTotal,lucroOp,margem,margemBruta};};
+
+  /* ===== STYLES ===== */
+  const S={
+    inp:{width:"100%",padding:"8px 10px",borderRadius:8,border:"1px solid #0d2035",background:"#050a12",color:"#e2e8f0",fontSize:12,outline:"none",boxSizing:"border-box"},
+    inpSm:{width:"100%",padding:"5px 6px",borderRadius:6,border:"1px solid #0d2035",background:"#050a12",color:"#e2e8f0",fontSize:11,outline:"none",boxSizing:"border-box"},
+    lb:{display:"block",fontSize:9,fontWeight:700,color:"#1a3050",marginBottom:3,textTransform:"uppercase",letterSpacing:1},
+    card:{background:"#080f1a",borderRadius:10,padding:12,border:"1px solid #0d2035"},
+    cL:{fontSize:9,fontWeight:700,color:"#1a3050",textTransform:"uppercase",letterSpacing:1,marginBottom:3},
+    cV:{fontSize:17,fontWeight:800,color:"#e2e8f0",fontFamily:"JetBrains Mono,monospace"},
+    pill:{flex:"0 0 auto",padding:"4px 10px",borderRadius:16,border:"1px solid #0d2035",fontSize:10,fontWeight:600,whiteSpace:"nowrap"},
+    pill2:{flex:"0 0 auto",padding:"3px 8px",borderRadius:6,border:"1px solid #0d2035",fontSize:9,fontWeight:600,whiteSpace:"nowrap"},
+    smB:{padding:"3px 7px",borderRadius:6,border:"none",fontSize:10,fontWeight:600,display:"flex",alignItems:"center",justifyContent:"center"},
+    delB:{width:22,height:22,borderRadius:5,border:"none",background:"#dc262618",color:"#ef4444",fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0},
+    icB:{width:24,height:24,borderRadius:6,border:"none",fontSize:12,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0},
+    empty:{textAlign:"center",padding:28,color:"#1a3050",background:"#080f1a",borderRadius:12,border:"1px solid #0d2035",fontSize:13},
+  };
+
+  if(!loaded)return(
+    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:"#050a12",fontFamily:"'DM Sans',sans-serif"}}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;700;800&display=swap');@keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}`}</style>
+      <div style={{textAlign:"center"}}><div style={{fontSize:40,animation:"spin 1s linear infinite",marginBottom:12}}>⚙️</div><div style={{color:"#00d4ff",fontWeight:700,letterSpacing:2}}>CARREGANDO...</div></div>
+    </div>
+  );
+
+  /* =================== RENDER =================== */
+  return(
+    <div style={{minHeight:"100vh",background:"#050a12",color:"#e2e8f0",fontFamily:"'DM Sans','Segoe UI',sans-serif",paddingBottom:70}}>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+        *{box-sizing:border-box;margin:0;padding:0}
+        ::-webkit-scrollbar{width:3px;height:3px}
+        ::-webkit-scrollbar-thumb{background:#1a3050;border-radius:3px}
+        @keyframes slideUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+        @keyframes spin2{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+        input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
+        input[type=number]{-moz-appearance:textfield}
+        button{cursor:pointer;font-family:inherit}
+        .rh{transition:background .12s}.rh:hover{background:rgba(0,212,255,0.04)!important}
+        .b:hover{filter:brightness(1.12)}.b:active{transform:scale(.97)}
+        input:focus,select:focus,textarea:focus{border-color:#00d4ff!important;outline:none;box-shadow:0 0 0 2px #00d4ff15!important}
+        .hscroll{display:flex;gap:4px;overflow-x:auto}.hscroll::-webkit-scrollbar{display:none}
+        .chk{width:20px;height:20px;border-radius:5px;border:2px solid #1a3050;background:transparent;display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff;flex-shrink:0}
+        .chk.on{background:#00d4ff;border-color:#00d4ff}
+        @media print{.no-print{display:none!important}}
+      `}</style>
+
+      {/* ALERT BANNER */}
+      {alertas.length>0&&(
+        <div className="no-print hscroll" style={{background:"linear-gradient(135deg,#f59e0b18,#ef444418)",borderBottom:"1px solid #f59e0b40",padding:"8px 14px",alignItems:"center",gap:8}}>
+          <span style={{fontSize:16,flexShrink:0}}>🔔</span>
+          {alertas.map(a=>(
+            <span key={a.id} style={{fontSize:11,fontWeight:700,color:a.dias<=0?"#ef4444":"#f59e0b",background:a.dias<=0?"#ef444418":"#f59e0b18",padding:"2px 8px",borderRadius:6,whiteSpace:"nowrap",border:`1px solid ${a.dias<=0?"#ef444430":"#f59e0b30"}`}}>
+              {a.lojaL}: {a.desc||"Boleto"} — {a.dias<=0?"VENCIDO":a.dias+"d"} — {fmt(a.valor)}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* TOP NAV */}
+      <div className="no-print" style={{display:"flex",background:"#030810",borderBottom:"1px solid #0d2035",position:"sticky",top:0,zIndex:60,alignItems:"center"}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,padding:"6px 12px",flexShrink:0}}><LogoSVG size={26}/></div>
+        <div className="hscroll" style={{flex:1}}>
+          {[{id:"estoque",l:"📦",label:"Estoque"},{id:"financeiro",l:"💰",label:"Financeiro"},{id:"calendario",l:"📅",label:"Calendário"},{id:"dre",l:"📊",label:"DRE"}].map(m=>(
+            <button key={m.id} onClick={()=>{setMod(m.id);cancelBulk();setEditMode(false);fReset();setCalMonth(null);setCalDayDetail(null);}} style={{padding:"11px 13px",border:"none",background:mod===m.id?"#0d2035":"transparent",color:mod===m.id?"#00d4ff":"#4a6080",fontSize:12,fontWeight:700,borderBottom:mod===m.id?"2px solid #00d4ff":"2px solid transparent",whiteSpace:"nowrap",flexShrink:0}}>
+              {m.l} {m.label}
+            </button>
+          ))}
+        </div>
+        <div style={{display:"flex",alignItems:"center",gap:6,padding:"0 10px",flexShrink:0}}>
+          {syncing&&<div style={{width:8,height:8,borderRadius:"50%",border:"2px solid #00d4ff",borderTopColor:"transparent",animation:"spin2 .8s linear infinite"}}/>}
+          <span style={{fontSize:10,color:"#1a3050",fontWeight:600,maxWidth:80,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{displayName}</span>
+          <button className="b" onClick={onLogout} style={{padding:"5px 9px",borderRadius:6,border:"1px solid #0d2035",background:"transparent",color:"#4a6080",fontSize:10,fontWeight:600}}>🚪</button>
+        </div>
+      </div>
+
+      {/* =================== ESTOQUE =================== */}
+      {mod==="estoque"&&(<>
+        <div className="no-print hscroll" style={{background:"#030810",borderBottom:"1px solid #0d2035",padding:"0 8px"}}>
+          {EST_PAGES.map(p=>(
+            <button key={p.id} onClick={()=>{setEPage(p.id);cancelBulk();setEditProdId(null);}} style={{padding:"8px 10px",border:"none",background:"transparent",color:ePage===p.id?p.color:"#4a6080",fontSize:11,fontWeight:700,borderBottom:ePage===p.id?`2px solid ${p.color}`:"2px solid transparent",whiteSpace:"nowrap",flexShrink:0}}>{p.icon} {p.label}</button>
+          ))}
+        </div>
+        <div style={{padding:"12px 14px",animation:"fadeIn .3s ease"}}>
+          {isEst&&(<>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:12}}>
+              <div style={{...S.card,borderColor:"#00d4ff20"}}><div style={S.cL}>Total Itens</div><div style={{...S.cV,color:"#00d4ff",fontSize:16}}>{tQtd.toLocaleString("pt-BR")}</div></div>
+              <div style={{...S.card,borderColor:"#22c55e20"}}><div style={S.cL}>Valor Total</div><div style={{...S.cV,color:"#22c55e",fontSize:14}}>{fmt(tVal)}</div></div>
+            </div>
+            <div className="hscroll" style={{marginBottom:10}}>
+              <button className="b" onClick={()=>setCatFilter("all")} style={{...S.pill,background:catFilter==="all"?"#0d2035":"transparent",color:catFilter==="all"?"#00d4ff":"#4a6080",borderColor:catFilter==="all"?"#00d4ff30":"#0d2035"}}>Todos</button>
+              {cats.map(c=><button key={c.id} className="b" onClick={()=>setCatFilter(c.id)} style={{...S.pill,background:catFilter===c.id?"#0d2035":"transparent",color:catFilter===c.id?"#e2e8f0":"#4a6080"}}>{c.icon} {c.name}</button>)}
+            </div>
+            <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="🔍 Buscar produto..." style={{...S.inp,marginBottom:10}}/>
+            {fVal>0&&<div style={{background:"#00d4ff10",borderRadius:8,padding:"5px 10px",marginBottom:8,border:"1px solid #00d4ff20",display:"flex",justifyContent:"space-between"}}><span style={{fontSize:11,color:"#4a6080"}}>Filtrado: {filtP.length} itens</span><span style={{fontSize:12,fontWeight:700,color:"#00d4ff",fontFamily:"JetBrains Mono,monospace"}}>{fmt(fVal)}</span></div>}
+            {bulkMode===null&&(
+              <div style={{display:"flex",gap:6,marginBottom:10}}>
+                <button className="b" onClick={()=>setEditMode(!editMode)} style={{flex:1,padding:"7px",borderRadius:8,border:`1px solid ${editMode?"#3b82f6":"#0d2035"}`,background:editMode?"#3b82f620":"transparent",color:editMode?"#3b82f6":"#4a6080",fontSize:11,fontWeight:700}}>{editMode?"✓ Editar ON":"✏️ Editar"}</button>
+                <button className="b" onClick={startBulkSelect} style={{flex:1,padding:"7px",borderRadius:8,border:"1px solid #0d2035",background:"transparent",color:"#4a6080",fontSize:11,fontWeight:700}}>☑️ Selecionar</button>
+                <button className="b" onClick={()=>{setBulkMode("paste");setBulkRows([]);}} style={{flex:1,padding:"7px",borderRadius:8,border:"1px solid #0d2035",background:"transparent",color:"#4a6080",fontSize:11,fontWeight:700}}>📋 Colar</button>
+              </div>
+            )}
+            {editMode&&(
+              <div style={{...S.card,marginBottom:10}}>
+                <div style={{fontSize:10,fontWeight:700,color:"#4a6080",marginBottom:8,textTransform:"uppercase"}}>Categorias</div>
+                <div style={{display:"flex",flexWrap:"wrap",gap:4,marginBottom:8}}>
+                  {cats.map(c=>(
+                    <div key={c.id} style={{display:"flex",alignItems:"center",gap:3,background:"#0d2035",borderRadius:6,padding:"3px 6px",border:"1px solid #1a3050"}}>
+                      {editCatId===c.id?(
+                        <><input value={editCatName} onChange={e=>setEditCatName(e.target.value)} style={{...S.inpSm,width:80}} onKeyDown={e=>e.key==="Enter"&&eRenameCat()}/><button className="b" onClick={eRenameCat} style={{...S.smB,background:"#22c55e20",color:"#22c55e",padding:"2px 5px"}}>✓</button><button className="b" onClick={()=>setEditCatId(null)} style={{...S.smB,background:"transparent",color:"#4a6080",padding:"2px 5px"}}>✕</button></>
+                      ):(
+                        <><span style={{fontSize:10,color:"#94a3b8"}}>{c.icon} {c.name}</span><button className="b" onClick={()=>{setEditCatId(c.id);setEditCatName(c.name);}} style={{...S.smB,background:"#3b82f620",color:"#3b82f6",padding:"1px 4px"}}>✏️</button><button className="b" onClick={()=>setModal({t:"delCat",catId:c.id,name:c.name})} style={{...S.smB,background:"#dc262620",color:"#ef4444",padding:"1px 4px"}}>×</button></>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div style={{display:"flex",gap:4,marginBottom:8}}>
+                  <input value={newCatIcon} onChange={e=>setNewCatIcon(e.target.value)} style={{...S.inpSm,width:40}} placeholder="🏷️"/>
+                  <input value={newCatName} onChange={e=>setNewCatName(e.target.value)} placeholder="Nova categoria" style={{...S.inpSm,flex:1}} onKeyDown={e=>e.key==="Enter"&&eAddCat()}/>
+                  <button className="b" onClick={eAddCat} style={{...S.smB,background:"#22c55e20",color:"#22c55e",padding:"4px 8px",fontSize:11}}>+ Criar</button>
+                </div>
+                <div style={{display:"flex",gap:4}}>
+                  <select value={addProdCat} onChange={e=>setAddProdCat(e.target.value)} style={{...S.inpSm,flex:1}}><option value="">Categoria...</option>{cats.map(c=><option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select>
+                  <input value={newProdName} onChange={e=>setNewProdName(e.target.value)} placeholder="Novo produto" style={{...S.inpSm,flex:2}} onKeyDown={e=>e.key==="Enter"&&eAddProd()}/>
+                  <button className="b" onClick={eAddProd} style={{...S.smB,background:"#3b82f620",color:"#3b82f6",padding:"4px 8px",fontSize:11}}>+ Add</button>
+                </div>
+              </div>
+            )}
+            {bulkMode==="paste"&&(
+              <div style={{...S.card,marginBottom:10}}>
+                <div style={{fontSize:10,fontWeight:700,color:"#4a6080",marginBottom:6,textTransform:"uppercase"}}>Colar lista (nome; qtd; valor)</div>
+                <textarea value={bulkPaste} onChange={e=>setBulkPaste(e.target.value)} rows={5} placeholder={"Produto A; 10; 5.50\nProduto B; 3; 12.00"} style={{...S.inp,resize:"vertical",marginBottom:8,fontSize:11}}/>
+                <div style={{display:"flex",gap:6}}><button className="b" onClick={cancelBulk} style={{flex:1,padding:"7px",borderRadius:8,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:11}}>Cancelar</button><button className="b" onClick={parsePaste} style={{flex:2,padding:"7px",borderRadius:8,border:"none",background:"#3b82f6",color:"#fff",fontWeight:700,fontSize:11}}>Processar</button></div>
+              </div>
+            )}
+            {bulkMode==="select"&&(
+              <div style={{...S.card,marginBottom:10}}>
+                <div style={{display:"flex",gap:4,marginBottom:8,flexWrap:"wrap"}}>
+                  <select value={bulkCatFilter} onChange={e=>setBulkCatFilter(e.target.value)} style={{...S.inpSm,flex:1}}><option value="all">Todas cats</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                  <input value={bulkSearch} onChange={e=>setBulkSearch(e.target.value)} placeholder="Buscar..." style={{...S.inpSm,flex:2}}/>
+                </div>
+                <div style={{display:"flex",gap:4,marginBottom:6}}><button className="b" onClick={selAll} style={{...S.smB,background:"#334155",color:"#94a3b8",padding:"4px 8px",fontSize:10}}>Todos/Nenhum</button><span style={{fontSize:10,color:"#4a6080",alignSelf:"center"}}>{bulkSelected.size} selecionados</span></div>
+                <div style={{maxHeight:200,overflowY:"auto",marginBottom:8}}>
+                  {bFP.map(p=>(
+                    <div key={p.id} className="rh" onClick={()=>toggleSel(p.id)} style={{display:"flex",alignItems:"center",gap:6,padding:"5px 4px",borderRadius:5,cursor:"pointer"}}>
+                      <div className={"chk"+(bulkSelected.has(p.id)?" on":"")}>{bulkSelected.has(p.id)&&"✓"}</div>
+                      <span style={{fontSize:11,color:"#94a3b8",flex:1}}>{p.nome}</span>
+                      <span style={{fontSize:10,color:"#4a6080",fontFamily:"JetBrains Mono,monospace"}}>{fN(p.qtd)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{display:"flex",gap:6}}><button className="b" onClick={cancelBulk} style={{flex:1,padding:"7px",borderRadius:8,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:11}}>Cancelar</button><button className="b" onClick={selToEdit} style={{flex:2,padding:"7px",borderRadius:8,border:"none",background:"#3b82f6",color:"#fff",fontWeight:700,fontSize:11}}>Editar Selecionados ({bulkSelected.size})</button></div>
+              </div>
+            )}
+            {bulkMode==="edit"&&(
+              <div style={{...S.card,marginBottom:10}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+                  <span style={{fontSize:11,fontWeight:700,color:"#e2e8f0"}}>{ePage==="entrada"?"📥 Lançar Entrada":"📤 Lançar Saída"} ({bulkRows.length} itens)</span>
+                  <span style={{fontSize:11,fontWeight:700,color:"#00d4ff",fontFamily:"JetBrains Mono,monospace"}}>{fmt(bTot)}</span>
+                </div>
+                <div style={{maxHeight:280,overflowY:"auto",marginBottom:8}}>
+                  {bulkRows.map((r,i)=>(
+                    <div key={r._id} style={{display:"grid",gridTemplateColumns:"1fr 60px 70px 22px",gap:3,marginBottom:3,alignItems:"center"}}>
+                      <input value={r.nome} onChange={e=>bulkUpdate(i,"nome",e.target.value)} style={{...S.inpSm,borderColor:r.matched?"#1e293b":"#ef444440"}}/>
+                      <input type="number" value={r.qtd||""} onChange={e=>bulkUpdate(i,"qtd",parseFloat(e.target.value)||0)} placeholder="Qtd" style={S.inpSm}/>
+                      <input type="number" value={r.valor||""} onChange={e=>bulkUpdate(i,"valor",parseFloat(e.target.value)||0)} placeholder="R$" style={S.inpSm}/>
+                      <button className="b" onClick={()=>bulkRm(i)} style={S.delB}>×</button>
+                    </div>
+                  ))}
+                </div>
+                <button className="b" onClick={bulkAddR} style={{width:"100%",padding:"5px",borderRadius:7,border:"1px dashed #1a3050",background:"transparent",color:"#4a6080",fontSize:11,marginBottom:8}}>+ Linha</button>
+                <div style={{display:"flex",gap:6}}><button className="b" onClick={cancelBulk} style={{flex:1,padding:"8px",borderRadius:8,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:11}}>Cancelar</button><button className="b" onClick={bulkConfirm} style={{flex:2,padding:"8px",borderRadius:8,border:"none",background:"#22c55e",color:"#fff",fontWeight:700,fontSize:12}}>✓ Confirmar</button></div>
+              </div>
+            )}
+            {filtP.length===0?<div style={S.empty}>Nenhum produto encontrado</div>:(
+              <div style={{background:"#080f1a",borderRadius:12,border:"1px solid #0d2035",overflow:"hidden"}}>
+                <div style={{maxHeight:420,overflowY:"auto"}}>
+                  {filtP.map(p=>{
+                    const cat=cats.find(c=>c.id===p.cat);
+                    if(editMode&&editProdId===p.id)return(
+                      <div key={p.id} style={{padding:"8px 10px",borderBottom:"1px solid #0d2035",background:"#0d2035"}}>
+                        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:4,marginBottom:4}}>
+                          <input value={editProdName} onChange={e=>setEditProdName(e.target.value)} style={S.inpSm} placeholder="Nome"/>
+                          <select value={editProdCat} onChange={e=>setEditProdCat(e.target.value)} style={S.inpSm}>{cats.map(c=><option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select>
+                          <input type="number" value={editProdQtd||""} onChange={e=>setEditProdQtd(parseFloat(e.target.value)||0)} style={S.inpSm} placeholder="Qtd"/>
+                          <input type="number" value={editProdVal||""} onChange={e=>setEditProdVal(parseFloat(e.target.value)||0)} style={S.inpSm} placeholder="R$ Unit"/>
+                        </div>
+                        <div style={{display:"flex",gap:4}}>
+                          <button className="b" onClick={()=>setEditProdId(null)} style={{flex:1,padding:"5px",borderRadius:6,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:10}}>Cancelar</button>
+                          <button className="b" onClick={eSaveProd} style={{flex:2,padding:"5px",borderRadius:6,border:"none",background:"#00d4ff",color:"#050a12",fontWeight:700,fontSize:10}}>Salvar</button>
+                          <button className="b" onClick={()=>setModal({t:"delProd",id:p.id,name:p.nome})} style={{padding:"5px 8px",borderRadius:6,border:"none",background:"#dc262620",color:"#ef4444",fontSize:10}}>🗑️</button>
+                        </div>
+                      </div>
+                    );
+                    return(
+                      <div key={p.id} className="rh" style={{padding:"9px 10px",borderBottom:"1px solid #080f1a",display:"flex",alignItems:"center",gap:6}}>
+                        <div style={{width:28,height:28,borderRadius:6,background:"#0d2035",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,flexShrink:0}}>{cat?.icon||"📦"}</div>
+                        <div style={{flex:1,minWidth:0}}>
+                          <div style={{fontSize:12,fontWeight:600,color:"#e2e8f0",textOverflow:"ellipsis",overflow:"hidden",whiteSpace:"nowrap"}}>{p.nome}</div>
+                          <div style={{fontSize:9,color:"#4a6080"}}>{cat?.name||""}</div>
+                        </div>
+                        <div style={{textAlign:"right"}}>
+                          <div style={{fontSize:13,fontWeight:700,color:p.qtd<=0?"#ef4444":"#e2e8f0",fontFamily:"JetBrains Mono,monospace"}}>{fN(p.qtd)}</div>
+                          <div style={{fontSize:9,color:"#4a6080",fontFamily:"JetBrains Mono,monospace"}}>{fmt(p.valor)}</div>
+                        </div>
+                        {editMode&&<button className="b" onClick={()=>eStartEditProd(p)} style={{...S.icB,background:"#3b82f620",color:"#3b82f6"}}>✏️</button>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>)}
+
+          {isMov&&(<>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:10}}>
+              <div style={{fontSize:14,fontWeight:700,color:curEP.color}}>{curEP.icon} {curEP.label}</div>
+              {!isEnt&&movs[ePage]?.length>0&&bulkMode===null&&<button className="b" onClick={()=>printSaida(movs[ePage].slice(0,50),curEP.label)} style={{padding:"5px 10px",borderRadius:7,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:10,fontWeight:700}}>🖨️ Imprimir</button>}
+            </div>
+            {bulkMode===null&&(
+              <div style={{display:"flex",gap:6,marginBottom:10}}>
+                <button className="b" onClick={startBulkSelect} style={{flex:1,padding:"8px",borderRadius:9,border:`1px solid ${curEP.color}40`,background:`${curEP.color}12`,color:curEP.color,fontSize:12,fontWeight:700}}>{isEnt?"📥 Lançar Entrada":"📤 Lançar Saída"}</button>
+                <button className="b" onClick={()=>{setBulkMode("paste");setBulkRows([]);}} style={{padding:"8px 12px",borderRadius:9,border:"1px solid #0d2035",background:"transparent",color:"#4a6080",fontSize:11}}>📋</button>
+              </div>
+            )}
+            {bulkMode==="select"&&(
+              <div style={{...S.card,marginBottom:10}}>
+                <div style={{display:"flex",gap:4,marginBottom:8,flexWrap:"wrap"}}>
+                  <select value={bulkCatFilter} onChange={e=>setBulkCatFilter(e.target.value)} style={{...S.inpSm,flex:1}}><option value="all">Todas</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                  <input value={bulkSearch} onChange={e=>setBulkSearch(e.target.value)} placeholder="Buscar..." style={{...S.inpSm,flex:2}}/>
+                </div>
+                <button className="b" onClick={selAll} style={{...S.smB,background:"#1a3050",color:"#94a3b8",padding:"5px 10px",fontSize:10,marginBottom:6}}>Todos/Nenhum ({bulkSelected.size})</button>
+                <div style={{maxHeight:220,overflowY:"auto",marginBottom:8}}>
+                  {bFP.map(p=>(
+                    <div key={p.id} className="rh" onClick={()=>toggleSel(p.id)} style={{display:"flex",alignItems:"center",gap:6,padding:"5px 4px",borderRadius:5,cursor:"pointer"}}>
+                      <div className={"chk"+(bulkSelected.has(p.id)?" on":"")}>{bulkSelected.has(p.id)&&"✓"}</div>
+                      <span style={{fontSize:11,color:"#94a3b8",flex:1}}>{p.nome}</span>
+                      <span style={{fontSize:10,color:"#4a6080",fontFamily:"JetBrains Mono,monospace"}}>{fN(p.qtd)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{display:"flex",gap:6}}><button className="b" onClick={cancelBulk} style={{flex:1,padding:"7px",borderRadius:8,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:11}}>Cancelar</button><button className="b" onClick={selToEdit} style={{flex:2,padding:"7px",borderRadius:8,border:"none",background:curEP.color,color:"#fff",fontWeight:700,fontSize:11}}>Avançar ({bulkSelected.size})</button></div>
+              </div>
+            )}
+            {bulkMode==="paste"&&(
+              <div style={{...S.card,marginBottom:10}}>
+                <div style={{fontSize:10,fontWeight:700,color:"#4a6080",marginBottom:6,textTransform:"uppercase"}}>Colar lista</div>
+                <textarea value={bulkPaste} onChange={e=>setBulkPaste(e.target.value)} rows={5} placeholder={"Produto A; 10; 5.50"} style={{...S.inp,resize:"vertical",marginBottom:8,fontSize:11}}/>
+                <div style={{display:"flex",gap:6}}><button className="b" onClick={cancelBulk} style={{flex:1,padding:"7px",borderRadius:8,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:11}}>Cancelar</button><button className="b" onClick={parsePaste} style={{flex:2,padding:"7px",borderRadius:8,border:"none",background:"#3b82f6",color:"#fff",fontWeight:700,fontSize:11}}>Processar</button></div>
+              </div>
+            )}
+            {bulkMode==="edit"&&(
+              <div style={{...S.card,marginBottom:10}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+                  <span style={{fontSize:11,fontWeight:700,color:"#e2e8f0"}}>{isEnt?"📥":"📤"} ({bulkRows.length})</span>
+                  <span style={{fontSize:11,color:"#00d4ff",fontFamily:"JetBrains Mono,monospace"}}>{fmt(bTot)}</span>
+                </div>
+                <div style={{maxHeight:260,overflowY:"auto",marginBottom:8}}>
+                  {bulkRows.map((r,i)=>(
+                    <div key={r._id} style={{display:"grid",gridTemplateColumns:"1fr 60px 70px 22px",gap:3,marginBottom:3}}>
+                      <input value={r.nome} onChange={e=>bulkUpdate(i,"nome",e.target.value)} style={{...S.inpSm,borderColor:r.matched?"#1e293b":"#ef444440"}}/>
+                      <input type="number" value={r.qtd||""} onChange={e=>bulkUpdate(i,"qtd",parseFloat(e.target.value)||0)} placeholder="Qtd" style={S.inpSm}/>
+                      <input type="number" value={r.valor||""} onChange={e=>bulkUpdate(i,"valor",parseFloat(e.target.value)||0)} placeholder="R$" style={S.inpSm}/>
+                      <button className="b" onClick={()=>bulkRm(i)} style={S.delB}>×</button>
+                    </div>
+                  ))}
+                </div>
+                <button className="b" onClick={bulkAddR} style={{width:"100%",padding:"5px",borderRadius:7,border:"1px dashed #1a3050",background:"transparent",color:"#4a6080",fontSize:11,marginBottom:8}}>+ Linha</button>
+                <div style={{display:"flex",gap:6}}><button className="b" onClick={cancelBulk} style={{flex:1,padding:"8px",borderRadius:8,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:11}}>Cancelar</button><button className="b" onClick={bulkConfirm} style={{flex:2,padding:"8px",borderRadius:8,border:"none",background:curEP.color,color:"#fff",fontWeight:700,fontSize:12}}>✓ Confirmar</button></div>
+              </div>
+            )}
+            {(movs[ePage]||[]).length===0?<div style={S.empty}>Nenhuma movimentação</div>:(
+              <div style={{background:"#080f1a",borderRadius:12,border:"1px solid #0d2035",overflow:"hidden"}}>
+                <div style={{maxHeight:380,overflowY:"auto"}}>
+                  {(movs[ePage]||[]).map((m,idx)=>(
+                    <div key={m.id||idx} className="rh" style={{padding:"9px 10px",borderBottom:"1px solid #050a12",display:"flex",alignItems:"center",gap:6}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <div style={{fontSize:12,fontWeight:600,color:"#e2e8f0",textOverflow:"ellipsis",overflow:"hidden",whiteSpace:"nowrap"}}>{m.prodNome}</div>
+                        <div style={{fontSize:9,color:"#4a6080"}}>{m.data}</div>
+                      </div>
+                      <div style={{textAlign:"right",flexShrink:0}}>
+                        <div style={{fontSize:12,fontWeight:700,color:curEP.color,fontFamily:"JetBrains Mono,monospace"}}>{fN(m.qtd)} un.</div>
+                        <div style={{fontSize:10,color:"#4a6080",fontFamily:"JetBrains Mono,monospace"}}>{fmt(m.total)}</div>
+                      </div>
+                      <button className="b" onClick={()=>setModal({t:"delMov",tipo:ePage,idx})} style={S.delB}>×</button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>)}
+        </div>
+      </>)}
+
+      {/* =================== FINANCEIRO =================== */}
+      {mod==="financeiro"&&(<>
+        <div className="no-print hscroll" style={{background:"#030810",borderBottom:"1px solid #0d2035",padding:"0 8px"}}>
+          {FIN_LOJAS.map(l=>(
+            <button key={l.id} onClick={()=>{setFLoja(l.id);fReset();setFView("resumo");setFFiltro("all");}} style={{padding:"9px 11px",border:"none",background:"transparent",color:fLoja===l.id?l.color:"#4a6080",fontSize:11,fontWeight:700,borderBottom:fLoja===l.id?`2px solid ${l.color}`:"2px solid transparent",whiteSpace:"nowrap",flexShrink:0}}>{l.icon} {l.label}</button>
+          ))}
+        </div>
+        <div style={{padding:"12px 14px",animation:"fadeIn .3s ease"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+            <div style={{fontSize:14,fontWeight:700,color:curFL.color}}>{curFL.icon} {curFL.label}</div>
+            <input type="month" value={fMes} onChange={e=>setFMes(e.target.value)} style={{...S.inp,width:"auto",padding:"5px 8px",fontSize:11,background:"#080f1a"}}/>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6,marginBottom:10}}>
+            <div style={{...S.card,borderColor:"#22c55e20"}}><div style={S.cL}>Entradas</div><div style={{...S.cV,color:"#22c55e",fontSize:13}}>{fmt(tE)}</div></div>
+            <div style={{...S.card,borderColor:"#ef444420"}}><div style={S.cL}>Saídas</div><div style={{...S.cV,color:"#ef4444",fontSize:13}}>{fmt(tS)}</div></div>
+            <div style={{...S.card,borderColor:saldo>=0?"#22c55e20":"#ef444420"}}><div style={S.cL}>Saldo</div><div style={{...S.cV,color:saldo>=0?"#22c55e":"#ef4444",fontSize:13}}>{fmt(saldo)}</div></div>
+          </div>
+          <div className="hscroll" style={{marginBottom:10}}>
+            {[{id:"resumo",l:"Resumo"},{id:"entradas",l:"Entradas"},{id:"saidas",l:"Saídas"}].map(v=>(
+              <button key={v.id} className="b" onClick={()=>{setFView(v.id);setFShowForm(false);setFEditItem(null);}} style={{...S.pill2,background:fView===v.id?"#0d2035":"transparent",color:fView===v.id?"#e2e8f0":"#4a6080"}}>{v.l}</button>
+            ))}
+          </div>
+          {fShowForm&&(
+            <div style={{...S.card,marginBottom:12,borderColor:"#1a3050",animation:"slideUp .2s ease"}}>
+              <div style={{fontSize:12,fontWeight:700,color:"#e2e8f0",marginBottom:10}}>{fEditItem?"✏️ Editar":"➕ Novo"} {SAID_TIPOS.some(t=>t.id===fTipo)?"Saída":"Entrada"}</div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6,marginBottom:8}}>
+                <div><label style={S.lb}>Tipo</label><select value={fTipo} onChange={e=>setFTipo(e.target.value)} style={{...S.inp,fontSize:12,background:"#080f1a"}}><option value="">— Selecionar —</option><optgroup label="📥 Entradas">{ENTR_TIPOS.map(t=><option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}</optgroup><optgroup label="📤 Saídas">{SAID_TIPOS.map(t=><option key={t.id} value={t.id}>{t.icon} {t.label}</option>)}</optgroup></select></div>
+                <div><label style={S.lb}>Valor (R$)</label><input type="number" value={fValor||""} onChange={e=>setFValor(parseFloat(e.target.value)||0)} style={{...S.inp,fontSize:12,background:"#080f1a"}}/></div>
+                <div><label style={S.lb}>Data</label><input type="date" value={fData} onChange={e=>setFData(e.target.value)} style={{...S.inp,fontSize:12,background:"#080f1a"}}/></div>
+                <div><label style={S.lb}>Descrição</label><input value={fDesc} onChange={e=>setFDesc(e.target.value)} placeholder="Opcional" style={{...S.inp,fontSize:12,background:"#080f1a"}}/></div>
+                {fTipo==="boleto"&&<><div><label style={S.lb}>Vencimento</label><input type="date" value={fVenc} onChange={e=>setFVenc(e.target.value)} style={{...S.inp,fontSize:12,background:"#080f1a"}}/></div><div style={{display:"flex",alignItems:"end"}}><button className="b" onClick={()=>setFPago(!fPago)} style={{padding:"8px 12px",borderRadius:8,border:fPago?"1px solid #22c55e":"1px solid #1a3050",background:fPago?"#22c55e20":"transparent",color:fPago?"#22c55e":"#4a6080",fontSize:11,fontWeight:600,width:"100%"}}>{fPago?"✅ Pago":"⬜ Não pago"}</button></div></>}
+              </div>
+              {SAID_TIPOS.some(t=>t.id===fTipo)&&(
+                <div style={{display:"flex",gap:6,marginBottom:8}}>
+                  <button className="b" onClick={()=>setFFixa(true)} style={{flex:1,padding:"6px",borderRadius:8,border:fFixa?"1px solid #3b82f6":"1px solid #1a3050",background:fFixa?"#3b82f620":"transparent",color:fFixa?"#3b82f6":"#4a6080",fontSize:11,fontWeight:600}}>📌 Fixa</button>
+                  <button className="b" onClick={()=>setFFixa(false)} style={{flex:1,padding:"6px",borderRadius:8,border:!fFixa?"1px solid #f97316":"1px solid #1a3050",background:!fFixa?"#f9731620":"transparent",color:!fFixa?"#f97316":"#4a6080",fontSize:11,fontWeight:600}}>📈 Variável</button>
+                </div>
+              )}
+              <div style={{display:"flex",gap:6}}>
+                <button className="b" onClick={fReset} style={{flex:1,padding:"8px",borderRadius:8,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:12}}>Cancelar</button>
+                <button className="b" onClick={fEditItem?fSaveEdit:fAdd} style={{flex:2,padding:"8px",borderRadius:8,border:"none",background:"linear-gradient(135deg,#00d4ff,#0099cc)",color:"#050a12",fontWeight:800,fontSize:12}}>{fEditItem?"Salvar":"Registrar"}</button>
+              </div>
+            </div>
+          )}
+          {!fShowForm&&<button className="b" onClick={()=>setFShowForm(true)} style={{width:"100%",padding:"9px",borderRadius:10,border:"1px dashed #1a3050",background:"transparent",color:"#4a6080",fontSize:12,fontWeight:600,marginBottom:10}}>➕ Registrar Movimento</button>}
+
+          {fView==="resumo"&&(<>
+            <div style={{fontSize:10,fontWeight:700,color:"#4a6080",textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>Por tipo — Entradas</div>
+            {ENTR_TIPOS.map(t=>{const total=fByM(ld.entradas).filter(i=>i.tipo===t.id).reduce((s,i)=>s+(i.valor||0),0);if(!total)return null;return(<div key={t.id} style={{display:"flex",alignItems:"center",gap:8,padding:"7px 10px",background:"#080f1a",borderRadius:8,marginBottom:4,border:"1px solid #0d2035"}}><span style={{fontSize:15}}>{t.icon}</span><span style={{flex:1,fontSize:12,color:"#94a3b8"}}>{t.label}</span><span style={{fontSize:13,fontWeight:700,color:"#22c55e",fontFamily:"JetBrains Mono,monospace"}}>{fmt(total)}</span></div>);})}
+            <div style={{fontSize:10,fontWeight:700,color:"#4a6080",textTransform:"uppercase",letterSpacing:1,marginBottom:6,marginTop:10}}>Por tipo — Saídas</div>
+            {SAID_TIPOS.map(t=>{const total=fByM(ld.saidas).filter(i=>i.tipo===t.id).reduce((s,i)=>s+(i.valor||0),0);if(!total)return null;return(<div key={t.id} style={{display:"flex",alignItems:"center",gap:8,padding:"7px 10px",background:"#080f1a",borderRadius:8,marginBottom:4,border:"1px solid #0d2035"}}><span style={{fontSize:15}}>{t.icon}</span><span style={{flex:1,fontSize:12,color:"#94a3b8"}}>{t.label}</span><span style={{fontSize:13,fontWeight:700,color:"#ef4444",fontFamily:"JetBrains Mono,monospace"}}>{fmt(total)}</span></div>);})}
+          </>)}
+
+          {fView==="entradas"&&(<>
+            <div className="hscroll" style={{marginBottom:8}}>
+              <button className="b" onClick={()=>setFFiltro("all")} style={{...S.pill2,background:fFiltro==="all"?"#0d2035":"transparent",color:fFiltro==="all"?"#e2e8f0":"#4a6080"}}>Todos</button>
+              {ENTR_TIPOS.map(t=><button key={t.id} className="b" onClick={()=>setFFiltro(t.id)} style={{...S.pill2,background:fFiltro===t.id?t.color+"30":"transparent",color:fFiltro===t.id?t.color:"#4a6080"}}>{t.icon} {t.label}</button>)}
+            </div>
+            <div style={{background:"#22c55e12",borderRadius:8,padding:"6px 10px",marginBottom:8,display:"flex",justifyContent:"space-between",border:"1px solid #22c55e20"}}><span style={{fontSize:11,color:"#22c55e"}}>Total ({entF.length})</span><span style={{fontSize:13,fontWeight:700,color:"#22c55e",fontFamily:"JetBrains Mono,monospace"}}>{fmt(tE)}</span></div>
+            {entF.length===0?<div style={S.empty}>Nenhuma entrada</div>:(
+              <div style={{background:"#080f1a",borderRadius:12,border:"1px solid #0d2035",overflow:"hidden"}}>
+                <div style={{maxHeight:360,overflowY:"auto"}}>
+                  {entF.map(i=>{const t=getTI(i.tipo,true);return(
+                    <div key={i.id} className="rh" style={{padding:"9px 10px",borderBottom:"1px solid #050a12",display:"flex",alignItems:"center",gap:6}}>
+                      <div style={{width:26,height:26,borderRadius:6,background:t.color+"20",display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,flexShrink:0}}>{t.icon}</div>
+                      <div style={{flex:1,minWidth:0}}><div style={{fontSize:12,fontWeight:600,color:"#e2e8f0"}}>{t.label}{i.desc?` — ${i.desc}`:""}</div><div style={{fontSize:9,color:"#4a6080"}}>{dataBR(i.data)}{i.fixa&&<span style={{marginLeft:4,padding:"0 3px",borderRadius:3,fontSize:8,background:"#3b82f620",color:"#3b82f6"}}>FIXA</span>}</div></div>
+                      <div style={{fontSize:13,fontWeight:700,color:"#22c55e",fontFamily:"JetBrains Mono,monospace"}}>+{fmt(i.valor)}</div>
+                      <button className="b" onClick={()=>fStartEdit(i,"entradas")} style={{...S.icB,background:"#3b82f620",color:"#3b82f6"}}>✏️</button>
+                      <button className="b" onClick={()=>setModal({t:"fDel",dest:"entradas",id:i.id})} style={S.delB}>×</button>
+                    </div>
+                  );})}
+                </div>
+              </div>
+            )}
+          </>)}
+
+          {fView==="saidas"&&(<>
+            <div className="hscroll" style={{marginBottom:8}}>
+              <button className="b" onClick={()=>setFFiltro("all")} style={{...S.pill2,background:fFiltro==="all"?"#0d2035":"transparent",color:fFiltro==="all"?"#e2e8f0":"#4a6080"}}>Todos</button>
+              {SAID_TIPOS.map(t=><button key={t.id} className="b" onClick={()=>setFFiltro(t.id)} style={{...S.pill2,background:fFiltro===t.id?t.color+"30":"transparent",color:fFiltro===t.id?t.color:"#4a6080"}}>{t.icon} {t.label}</button>)}
+            </div>
+            <div style={{background:"#ef444412",borderRadius:8,padding:"6px 10px",marginBottom:8,display:"flex",justifyContent:"space-between",border:"1px solid #ef444420"}}><span style={{fontSize:11,color:"#ef4444"}}>Total ({saiF.length})</span><span style={{fontSize:13,fontWeight:700,color:"#ef4444",fontFamily:"JetBrains Mono,monospace"}}>{fmt(tS)}</span></div>
+            {saiF.length===0?<div style={S.empty}>Nenhuma saída</div>:(
+              <div style={{background:"#080f1a",borderRadius:12,border:"1px solid #0d2035",overflow:"hidden"}}>
+                <div style={{maxHeight:380,overflowY:"auto"}}>
+                  {[...saiF].sort((a,b)=>{if(a.tipo==="boleto"&&b.tipo==="boleto"&&a.pago!==b.pago)return a.pago?1:-1;return 0;}).map(i=>{
+                    const t=getTI(i.tipo,false);const isBol=i.tipo==="boleto";const st=isBol?stBol(i.vencimento):null;
+                    return(
+                      <div key={i.id} className="rh" style={{padding:"9px 10px",borderBottom:"1px solid #050a12",opacity:isBol&&i.pago?.5:1}}>
+                        <div style={{display:"flex",alignItems:"center",gap:6}}>
+                          {isBol&&<button className="b" onClick={()=>fTogglePago(i.id)} style={{width:24,height:24,borderRadius:5,border:i.pago?"1px solid #22c55e":"1px solid #1a3050",background:i.pago?"#22c55e20":"transparent",color:i.pago?"#22c55e":"#4a6080",fontSize:11,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{i.pago?"✓":""}</button>}
+                          {!isBol&&<div style={{width:24,height:24,borderRadius:5,background:t.color+"20",display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,flexShrink:0}}>{t.icon}</div>}
+                          <div style={{flex:1,minWidth:0}}>
+                            <div style={{fontSize:12,fontWeight:600,color:"#e2e8f0",textDecoration:isBol&&i.pago?"line-through":"none"}}>{t.label}{i.desc?` — ${i.desc}`:""}</div>
+                            <div style={{display:"flex",gap:4,alignItems:"center",marginTop:1,flexWrap:"wrap"}}>
+                              <span style={{fontSize:9,color:"#4a6080"}}>{dataBR(i.data)}</span>
+                              <span style={{padding:"0 4px",borderRadius:3,fontSize:8,fontWeight:700,background:i.fixa?"#3b82f620":"#f9731620",color:i.fixa?"#3b82f6":"#f97316"}}>{i.fixa?"FIXA":"VARIÁVEL"}</span>
+                              {isBol&&!i.pago&&st&&<span style={{padding:"0 4px",borderRadius:3,fontSize:8,fontWeight:700,background:st.bg,color:st.c}}>Venc {dataBR(i.vencimento)} {st.l}</span>}
+                              {isBol&&i.pago&&<span style={{padding:"0 4px",borderRadius:3,fontSize:8,fontWeight:700,background:"#22c55e20",color:"#22c55e"}}>PAGO</span>}
+                            </div>
+                          </div>
+                          <div style={{fontSize:13,fontWeight:700,color:"#ef4444",fontFamily:"JetBrains Mono,monospace"}}>-{fmt(i.valor)}</div>
+                          <button className="b" onClick={()=>fStartEdit(i,"saidas")} style={{...S.icB,background:"#3b82f620",color:"#3b82f6"}}>✏️</button>
+                          <button className="b" onClick={()=>setModal({t:"fDel",dest:"saidas",id:i.id})} style={S.delB}>×</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>)}
+        </div>
+      </>)}
+
+      {/* =================== CALENDÁRIO =================== */}
+      {mod==="calendario"&&(<div style={{padding:"12px 14px",animation:"fadeIn .3s ease"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
+          <h2 style={{fontSize:16,fontWeight:800,color:"#e2e8f0"}}>📅 Calendário Financeiro</h2>
+          <select value={calLoja} onChange={e=>{setCalLoja(e.target.value);setCalMonth(null);setCalDayDetail(null);}} style={{...S.inp,width:"auto",padding:"5px 8px",fontSize:11,background:"#080f1a"}}><option value="all">Todas</option>{FIN_LOJAS.map(l=><option key={l.id} value={l.id}>{l.label}</option>)}</select>
+        </div>
+        {calMonth===null&&<>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:20,marginBottom:14}}>
+            <button className="b" onClick={()=>setCalYear(calYear-1)} style={{padding:"6px 14px",borderRadius:8,border:"1px solid #0d2035",background:"transparent",color:"#4a6080",fontSize:16}}>←</button>
+            <span style={{fontSize:22,fontWeight:800,color:"#e2e8f0",fontFamily:"JetBrains Mono,monospace"}}>{calYear}</span>
+            <button className="b" onClick={()=>setCalYear(calYear+1)} style={{padding:"6px 14px",borderRadius:8,border:"1px solid #0d2035",background:"transparent",color:"#4a6080",fontSize:16}}>→</button>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8}}>
+            {Array.from({length:12},(_,i)=>{const m=i+1;const d=getMonthTotals(calYear,m);const hasData=d.ent>0||d.sai>0;return(
+              <button key={m} className="b" onClick={()=>{setCalMonth(m);setCalDayDetail(null);}} style={{background:hasData?"#080f1a":"#050a12",borderRadius:12,border:hasData?"1px solid #0d2035":"1px solid #050a12",padding:12,textAlign:"left",position:"relative",overflow:"hidden"}}>
+                {hasData&&<div style={{position:"absolute",top:0,left:0,right:0,height:2,background:d.saldo>=0?"#22c55e":"#ef4444",borderRadius:"12px 12px 0 0"}}/>}
+                <div style={{fontSize:12,fontWeight:700,color:hasData?"#e2e8f0":"#1a3050",marginBottom:6}}>{MF[i]}</div>
+                {hasData&&<><div style={{fontSize:10,color:"#22c55e",fontFamily:"JetBrains Mono,monospace"}}>↑ {fmt(d.ent)}</div><div style={{fontSize:10,color:"#ef4444",fontFamily:"JetBrains Mono,monospace"}}>↓ {fmt(d.sai)}</div><div style={{fontSize:11,fontWeight:700,color:d.saldo>=0?"#22c55e":"#ef4444",fontFamily:"JetBrains Mono,monospace",marginTop:4,borderTop:"1px solid #0d2035",paddingTop:4}}>{fmt(d.saldo)}</div></>}
+                {!hasData&&<div style={{fontSize:9,color:"#1a3050"}}>Sem dados</div>}
+              </button>
+            );})}
+          </div>
+        </>}
+        {calMonth!==null&&calDayDetail===null&&<>
+          <button className="b" onClick={()=>setCalMonth(null)} style={{padding:"6px 12px",borderRadius:8,border:"1px solid #0d2035",background:"transparent",color:"#4a6080",fontSize:12,marginBottom:12}}>← Voltar</button>
+          <h3 style={{fontSize:15,fontWeight:800,color:"#e2e8f0",marginBottom:12}}>{MF[calMonth-1]} {calYear}</h3>
+          {(()=>{const mt=getMonthTotals(calYear,calMonth);return(<div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6,marginBottom:12}}><div style={{...S.card,borderColor:"#22c55e20"}}><div style={S.cL}>Entradas</div><div style={{...S.cV,color:"#22c55e",fontSize:13}}>{fmt(mt.ent)}</div></div><div style={{...S.card,borderColor:"#ef444420"}}><div style={S.cL}>Saídas</div><div style={{...S.cV,color:"#ef4444",fontSize:13}}>{fmt(mt.sai)}</div></div><div style={{...S.card,borderColor:mt.saldo>=0?"#22c55e20":"#ef444420"}}><div style={S.cL}>Saldo</div><div style={{...S.cV,color:mt.saldo>=0?"#22c55e":"#ef4444",fontSize:13}}>{fmt(mt.saldo)}</div></div></div>);})()}
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2,marginBottom:4}}>{["D","S","T","Q","Q","S","S"].map((d,i)=><div key={i} style={{textAlign:"center",fontSize:9,fontWeight:700,color:"#1a3050",padding:3}}>{d}</div>)}</div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:3}}>
+            {Array.from({length:new Date(calYear,calMonth-1,1).getDay()},(_,i)=><div key={"e"+i}/>)}
+            {Array.from({length:getDaysInMonth(calYear,calMonth)},(_,i)=>{const day=i+1;const d=getDayTotals(calYear,calMonth,day);const hasData=d.ent>0||d.sai>0;return(
+              <button key={day} className="b" onClick={()=>hasData&&setCalDayDetail(day)} style={{background:hasData?"#080f1a":"#050a12",borderRadius:8,border:hasData?"1px solid #0d2035":"1px solid #050a12",padding:"4px 2px",textAlign:"center",minHeight:52,cursor:hasData?"pointer":"default",position:"relative",overflow:"hidden"}}>
+                {hasData&&<div style={{position:"absolute",top:0,left:0,right:0,height:2,background:d.saldo>=0?"#22c55e":"#ef4444"}}/>}
+                <div style={{fontSize:11,fontWeight:600,color:hasData?"#e2e8f0":"#1a3050",marginBottom:1}}>{day}</div>
+                {hasData&&<><div style={{fontSize:7,color:"#22c55e",fontFamily:"JetBrains Mono,monospace"}}>↑{fmt(d.ent).replace("R$\u00a0","")}</div><div style={{fontSize:7,color:"#ef4444",fontFamily:"JetBrains Mono,monospace"}}>↓{fmt(d.sai).replace("R$\u00a0","")}</div></>}
+              </button>
+            );})}
+          </div>
+        </>}
+        {calMonth!==null&&calDayDetail!==null&&(()=>{const d=getDayTotals(calYear,calMonth,calDayDetail);return<>
+          <button className="b" onClick={()=>setCalDayDetail(null)} style={{padding:"6px 12px",borderRadius:8,border:"1px solid #0d2035",background:"transparent",color:"#4a6080",fontSize:12,marginBottom:12}}>← {MF[calMonth-1]}</button>
+          <h3 style={{fontSize:15,fontWeight:800,color:"#e2e8f0",marginBottom:12}}>{calDayDetail}/{String(calMonth).padStart(2,"0")}/{calYear}</h3>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:6,marginBottom:12}}><div style={{...S.card,borderColor:"#22c55e20"}}><div style={S.cL}>Entradas</div><div style={{...S.cV,color:"#22c55e",fontSize:13}}>{fmt(d.ent)}</div></div><div style={{...S.card,borderColor:"#ef444420"}}><div style={S.cL}>Saídas</div><div style={{...S.cV,color:"#ef4444",fontSize:13}}>{fmt(d.sai)}</div></div><div style={{...S.card,borderColor:d.saldo>=0?"#22c55e20":"#ef444420"}}><div style={S.cL}>Saldo</div><div style={{...S.cV,color:d.saldo>=0?"#22c55e":"#ef4444",fontSize:13}}>{fmt(d.saldo)}</div></div></div>
+          {d.items.length===0?<div style={S.empty}>Sem movimentações</div>:<div style={{background:"#080f1a",borderRadius:12,border:"1px solid #0d2035",overflow:"hidden"}}>{d.items.map(i=>{const isE=i._type==="ent";const t=getTI(i.tipo,isE);return<div key={i.id} className="rh" style={{padding:"9px 10px",borderBottom:"1px solid #050a12",display:"flex",alignItems:"center",gap:6}}><div style={{width:26,height:26,borderRadius:6,background:t.color+"20",display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,flexShrink:0}}>{t.icon}</div><div style={{flex:1}}><div style={{fontSize:12,fontWeight:600,color:"#e2e8f0"}}>{t.label}{i.desc?` — ${i.desc}`:""}</div></div><div style={{fontSize:13,fontWeight:700,color:isE?"#22c55e":"#ef4444",fontFamily:"JetBrains Mono,monospace"}}>{isE?"+":"-"}{fmt(i.valor)}</div></div>;})} </div>}
+        </>;})()} 
+      </div>)}
+
+      {/* =================== DRE =================== */}
+      {mod==="dre"&&(<div style={{padding:"12px 14px",animation:"fadeIn .3s ease"}}>
+        <h2 style={{fontSize:16,fontWeight:800,color:"#e2e8f0",marginBottom:12}}>📊 DRE — Demonstrativo de Resultado</h2>
+        <div style={{display:"flex",gap:6,marginBottom:12}}>
+          <select value={dreLoja} onChange={e=>setDreLoja(e.target.value)} style={{...S.inp,flex:1,padding:"8px",fontSize:12,background:"#080f1a"}}><option value="all">🌐 Geral (Todas)</option>{FIN_LOJAS.map(l=><option key={l.id} value={l.id}>{l.icon} {l.label}</option>)}</select>
+          <input type="month" value={dreMes} onChange={e=>setDreMes(e.target.value)} style={{...S.inp,flex:1,padding:"8px",fontSize:12,background:"#080f1a"}}/>
+        </div>
+        {(()=>{const d=getDRE(dreLoja,dreMes);const rows=[{l:"(+) Receita Bruta",v:d.recBruta,c:"#22c55e",bold:true,icon:"💰"},{l:"(-) Taxas / Impostos",v:-d.taxas,c:"#ef4444",icon:"💳"},{l:"= Receita Líquida",v:d.recLiq,c:"#00d4ff",bold:true,sep:true,icon:"✦"},{l:"(-) CMV / Compras",v:-d.compras,c:"#ef4444",icon:"🛒"},{l:"= Lucro Bruto",v:d.lucroBruto,c:d.lucroBruto>=0?"#22c55e":"#ef4444",bold:true,sep:true,icon:"✦"},{l:"Margem Bruta",v:null,c:d.margemBruta>=0?"#22c55e":"#ef4444",pct:d.margemBruta,icon:"📐"},{l:"(-) Despesas Fixas",v:-d.despFixas,c:"#3b82f6",icon:"📌"},{l:"(-) Despesas Variáveis",v:-d.despVar,c:"#f97316",icon:"📈"},{l:"(-) Total Despesas Op.",v:-d.despTotal,c:"#ef4444",bold:true,icon:"📉"},{l:"= Lucro Operacional",v:d.lucroOp,c:d.lucroOp>=0?"#22c55e":"#ef4444",bold:true,sep:true,icon:"✦"},{l:"Margem de Lucro Líquida",v:null,c:d.margem>=0?"#22c55e":"#ef4444",bold:true,pct:d.margem,icon:"🎯"}];
+          return(<div style={{background:"#080f1a",borderRadius:14,border:"1px solid #0d2035",overflow:"hidden",marginBottom:16}}>
+            <div style={{padding:"12px 14px",background:"linear-gradient(135deg,#0d2035,#080f1a)",borderBottom:"1px solid #0d2035",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+              <span style={{fontSize:13,fontWeight:700,color:"#e2e8f0"}}>{dreLoja==="all"?"Geral — Todas as Lojas":FIN_LOJAS.find(l=>l.id===dreLoja)?.label}</span>
+              <span style={{fontSize:11,color:"#1a3050",fontFamily:"JetBrains Mono,monospace"}}>{dreMes?ML[parseInt(dreMes.split("-")[1])-1]+" "+dreMes.split("-")[0]:""}</span>
+            </div>
+            {rows.map((r,i)=>(<div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"11px 14px",borderTop:r.sep?"2px solid #0d2035":"1px solid #050a12",background:r.bold?"#0d203520":"transparent"}}><div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:12}}>{r.icon}</span><span style={{fontSize:12,fontWeight:r.bold?700:500,color:r.bold?"#e2e8f0":"#4a6080"}}>{r.l}</span></div><span style={{fontSize:13,fontWeight:700,color:r.c,fontFamily:"JetBrains Mono,monospace"}}>{r.pct!==undefined?r.pct.toFixed(1)+"%":fmt(r.v)}</span></div>))}
+          </div>);})()}
+        <div style={{fontSize:12,fontWeight:700,color:"#4a6080",textTransform:"uppercase",letterSpacing:1,marginBottom:8}}>DRE Individual por Loja</div>
+        <div style={{display:"flex",flexDirection:"column",gap:8}}>
+          {FIN_LOJAS.map(l=>{const d=getDRE(l.id,dreMes);return(
+            <div key={l.id} style={{background:"#080f1a",borderRadius:12,border:`1px solid ${l.color}25`,overflow:"hidden"}}>
+              <div style={{padding:"9px 12px",background:`${l.color}10`,borderBottom:`1px solid ${l.color}20`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+                <span style={{fontSize:12,fontWeight:700,color:l.color}}>{l.icon} {l.label}</span>
+                <span style={{fontSize:11,color:d.lucroOp>=0?"#22c55e":"#ef4444",fontWeight:700,fontFamily:"JetBrains Mono,monospace"}}>{fmt(d.lucroOp)}</span>
+              </div>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:1}}>
+                {[{l:"Receita",v:d.recBruta,c:"#22c55e"},{l:"Compras",v:d.compras,c:"#ef4444"},{l:"Desp.",v:d.despTotal,c:"#f97316"},{l:"Margem",v:null,c:d.margem>=0?"#22c55e":"#ef4444",pct:d.margem}].map((r,i)=>(
+                  <div key={i} style={{padding:"8px 10px",textAlign:"center",borderRight:i<3?"1px solid #050a12":"none"}}>
+                    <div style={{fontSize:9,color:"#1a3050",marginBottom:2,textTransform:"uppercase"}}>{r.l}</div>
+                    <div style={{fontSize:11,fontWeight:700,color:r.c,fontFamily:"JetBrains Mono,monospace"}}>{r.pct!==undefined?r.pct.toFixed(1)+"%":fmt(r.v)}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );})}
+        </div>
+      </div>)}
+
+      {/* TOAST */}
+      {toast&&<div style={{position:"fixed",bottom:78,left:"50%",transform:"translateX(-50%)",padding:"10px 20px",borderRadius:12,background:toast.ok?"linear-gradient(135deg,#16a34a,#15803d)":"linear-gradient(135deg,#dc2626,#b91c1c)",color:"#fff",fontWeight:700,fontSize:13,zIndex:500,animation:"slideUp .2s ease",boxShadow:"0 8px 32px rgba(0,0,0,.5)",whiteSpace:"nowrap",maxWidth:"90%",border:`1px solid ${toast.ok?"#22c55e30":"#ef444430"}`}}>{toast.ok?"✓":""} {toast.msg}</div>}
+
+      {/* MODAL */}
+      {modal&&<div style={{position:"fixed",inset:0,background:"rgba(0,0,0,.75)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:400,padding:20,backdropFilter:"blur(4px)"}} onClick={()=>setModal(null)}>
+        <div onClick={e=>e.stopPropagation()} style={{background:"#0d2035",borderRadius:18,padding:24,width:"100%",maxWidth:320,border:"1px solid #1a3050",animation:"slideUp .2s ease",boxShadow:"0 24px 80px rgba(0,0,0,.7)"}}>
+          <p style={{fontSize:15,fontWeight:700,marginBottom:6,color:"#e2e8f0"}}>{modal.t==="delCat"?`Excluir "${modal.name}"?`:modal.t==="delProd"?`Excluir "${modal.name}"?`:"Confirmar exclusão?"}</p>
+          <p style={{fontSize:12,color:"#4a6080",marginBottom:18}}>{modal.t==="delCat"?"Todos os produtos da categoria serão removidos.":modal.t==="delMov"?"A movimentação será revertida no estoque.":"Esta ação não pode ser desfeita."}</p>
+          <div style={{display:"flex",gap:8}}>
+            <button className="b" onClick={()=>setModal(null)} style={{flex:1,padding:"9px",borderRadius:9,border:"1px solid #1a3050",background:"transparent",color:"#4a6080",fontSize:13}}>Cancelar</button>
+            <button className="b" onClick={()=>{if(modal.t==="delMov")eDelMov(modal.tipo,modal.idx);else if(modal.t==="fDel")fDel(modal.dest,modal.id);else if(modal.t==="delCat")eDelCat(modal.catId);else if(modal.t==="delProd")eDelProd(modal.id);}} style={{flex:1,padding:"9px",borderRadius:9,border:"none",background:"linear-gradient(135deg,#dc2626,#b91c1c)",color:"#fff",fontWeight:700,fontSize:13}}>Excluir</button>
+          </div>
+        </div>
+      </div>}
+
+      {/* BOTTOM NAV */}
+      <div className="no-print" style={{position:"fixed",bottom:0,left:0,right:0,background:"#030810",borderTop:"1px solid #0d2035",display:"flex",zIndex:60,paddingBottom:"env(safe-area-inset-bottom)"}}>
+        {[{id:"estoque",l:"📦",label:"Estoque"},{id:"financeiro",l:"💰",label:"Financeiro"},{id:"calendario",l:"📅",label:"Calendário"},{id:"dre",l:"📊",label:"DRE"}].map(m=>(
+          <button key={m.id} onClick={()=>{setMod(m.id);cancelBulk();setEditMode(false);fReset();setCalMonth(null);setCalDayDetail(null);}} style={{flex:1,padding:"8px 4px",border:"none",background:"transparent",color:mod===m.id?"#00d4ff":"#1a3050",fontSize:mod===m.id?20:18,display:"flex",flexDirection:"column",alignItems:"center",gap:1,transition:"all .15s"}}>
+            <span>{m.l}</span>
+            <span style={{fontSize:9,fontWeight:700}}>{m.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
